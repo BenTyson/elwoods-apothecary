@@ -50,6 +50,11 @@ export function TrailMap() {
       const x = 30 + r() * 940;
       const y = 40 + r() * 640;
       if (avoid.some((p) => Math.hypot(p.x - x, (p.y - y) * 1.3) < 78)) continue;
+      // keep labels clear: names sit above each place, small captions below
+      if (avoid.some((p) => p !== spots.fork && Math.abs(p.x - x) < 120 && y > p.y - 92 && y < p.y + 52)) continue;
+      if (x < 400 && y > 640) continue;
+      const creekX = y < 260 ? 990 - (y - 120) * 0.95 : y < 420 ? 860 : 880 + (y - 420) * 0.25;
+      if (Math.abs(x - creekX) < 26) continue;
       if (Math.abs(x - 500) < 40 && y > 420) continue;
       if (out.some((t) => Math.hypot(t.x - x, t.y - y) < 17)) continue;
       out.push({ x, y, s: 0.7 + r() * 0.7, kind: r() < 0.62 ? 0 : 1 });
@@ -102,6 +107,8 @@ export function TrailMap() {
             </g>
 
             {/* creek */}
+            <clipPath id="mapInner"><rect x="22" y="22" width="956" height="656" rx="4" /></clipPath>
+            <g clipPath="url(#mapInner)">
             <path
               d="M990 120 C 900 150, 880 210, 860 260 S 830 360, 880 420 S 960 520, 940 690"
               stroke="#9cc7ea"
@@ -112,6 +119,7 @@ export function TrailMap() {
               filter="url(#ink)"
             />
             <path d="M990 120 C 900 150, 880 210, 860 260 S 830 360, 880 420 S 960 520, 940 690" stroke="#9cc7ea" strokeWidth="1" fill="none" opacity=".7" strokeDasharray="2 6" />
+            </g>
 
             {/* trees */}
             <g filter="url(#ink)" stroke="#d9d3bf" strokeWidth="1" fill="none" opacity=".55">

@@ -34,6 +34,10 @@ const botanicalFor: Record<string, BotanicalKey> = {
   elderberry: 'elderberry',
 };
 
+export function plantBotanical(id: string): BotanicalKey {
+  return botanicalFor[id] ?? 'lemonbalm';
+}
+
 // Traditional energetics for ingredients that don't have a monograph yet.
 const seedlingWarmth: Record<string, number> = {
   'lemon-balm': -0.6,

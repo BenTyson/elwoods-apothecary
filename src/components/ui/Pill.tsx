@@ -37,7 +37,7 @@ export function Pill({ children, variant = 'default', className }: PillProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-wide',
         variantStyles[variant],
         className
       )}

@@ -115,8 +115,11 @@ export function RootNetwork({ web }: { web: RootWeb }) {
         </span>
       </div>
 
-      <div className="relative mt-8 overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
-        <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full min-w-[1100px]" role="img" aria-label="A network of plant roots connecting herbs that share properties">
+      <p className="mt-6 flex items-center justify-center gap-2 label-caps text-cream/45 md:hidden">
+        <span aria-hidden>&larr;</span> Swipe along the forest floor <span aria-hidden>&rarr;</span>
+      </p>
+      <div className="relative mt-3 overflow-x-auto overscroll-x-contain [scrollbar-width:none] md:mt-8">
+        <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full min-w-[1500px] md:min-w-[1100px]" role="img" aria-label="A network of plant roots connecting herbs that share properties">
           <defs>
             <linearGradient id="sky" x1="0" x2="1">
               <stop offset="0" stopColor="#3b3220" />

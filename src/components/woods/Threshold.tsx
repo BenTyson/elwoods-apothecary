@@ -102,15 +102,16 @@ export function Threshold() {
 
         {/* Intro */}
         <div ref={(n) => { beatRefs.current.intro = n; }} className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
-          <p className={`label-caps text-cream/80 text-shadow-soft transition-all delay-700 duration-[1800ms] ${entered ? 'opacity-100' : 'opacity-0 translate-y-3'}`}>
+          <div aria-hidden className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_65%_38%_at_center,rgba(4,10,7,0.42),transparent_72%)] transition-opacity duration-[2000ms] ${entered ? 'opacity-100' : 'opacity-0'}`} />
+          <p className={`relative label-caps text-cream/80 text-shadow-soft transition-all delay-700 duration-[1800ms] ${entered ? 'opacity-100' : 'opacity-0 translate-y-3'}`}>
             Tea &middot; Crystals &middot; Apothecary
           </p>
           <h1 className="sr-only">El Woods</h1>
-          <div className={`wordmark-reveal mt-5 w-[min(84vw,760px)] text-cream ${entered ? 'is-in' : ''}`}>
+          <div className={`wordmark-reveal relative mt-5 w-[min(84vw,760px)] text-cream ${entered ? 'is-in' : ''}`}>
             <Wordmark className="h-auto w-full drop-shadow-[0_6px_30px_rgba(0,0,0,0.45)]" />
           </div>
           <p
-            className={`mt-7 font-display text-2xl italic text-cream/95 text-shadow-soft transition-all delay-[1600ms] duration-[1800ms] md:text-3xl ${
+            className={`relative mt-7 font-display text-2xl italic text-cream/95 text-shadow-soft transition-all delay-[1600ms] duration-[1800ms] md:text-3xl ${
               entered ? 'opacity-100' : 'opacity-0 translate-y-3'
             }`}
           >
@@ -140,13 +141,14 @@ export function Threshold() {
         {/* The clearing */}
         <div
           ref={(n) => { beatRefs.current.clearing = n; }}
-          className={`absolute inset-0 flex flex-col items-center justify-center px-4 pt-16 ${clearingOn ? '' : 'pointer-events-none'}`}
+          className={`absolute inset-0 flex flex-col items-center justify-center px-4 pt-14 md:pt-16 ${clearingOn ? '' : 'pointer-events-none'}`}
         >
-          <p className="label-caps text-cream/80 text-shadow-soft">You&rsquo;ve reached the clearing</p>
-          <h2 className="mt-3 text-center font-display text-4xl italic text-cream text-shadow-soft md:text-6xl">
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(6,12,9,0.6),rgba(6,12,9,0.2)_40%,rgba(6,12,9,0.15)_70%,rgba(6,12,9,0.5))]" />
+          <p className="relative label-caps text-cream/85 text-shadow-soft">You&rsquo;ve reached the clearing</p>
+          <h2 className="relative mt-2 text-center font-display text-[2rem] leading-tight italic md:mt-3 text-cream text-shadow-soft md:text-6xl">
             Where does the trail take you?
           </h2>
-          <div className="mt-10 grid w-full max-w-6xl grid-cols-2 gap-3 md:mt-14 md:grid-cols-4 md:gap-5">
+          <div className="relative mt-6 grid w-full max-w-6xl grid-cols-2 gap-3 md:mt-14 md:grid-cols-4 md:gap-5">
             {places.map((p, i) => (
               <Link
                 key={p.key}
@@ -155,8 +157,8 @@ export function Threshold() {
                 style={{ transitionDelay: clearingOn ? `${i * 90}ms` : '0ms' }}
               >
                 <span className="arch-inner">
-                  <PlaceGlyph place={p.key} className="h-14 w-14 text-cream/90 transition-transform duration-700 group-hover:-translate-y-1 md:h-16 md:w-16" />
-                  <span className="mt-4 font-display text-[1.55rem] leading-tight text-cream md:text-3xl">{p.name.replace('The ', '')}</span>
+                  <PlaceGlyph place={p.key} className="h-11 w-11 text-cream/90 transition-transform duration-700 group-hover:-translate-y-1 md:h-16 md:w-16" />
+                  <span className="mt-3 font-display text-[1.45rem] leading-tight text-cream md:text-3xl">{p.name.replace('The ', '')}</span>
                   <span className="mt-2 hidden min-h-[2.6em] text-sm leading-snug text-cream/70 md:block">{p.line}</span>
                   <span className="mt-auto flex items-center gap-2 pt-4 label-caps text-woods-blue">
                     {p.label}
@@ -166,7 +168,7 @@ export function Threshold() {
               </Link>
             ))}
           </div>
-          <p className="mt-8 text-center text-sm text-cream/75 text-shadow-soft">
+          <p className="relative mt-6 text-center text-sm text-cream/80 md:mt-8 text-shadow-soft">
             Looking for the wardrobe? Her vintage lives on{' '}
             <a className="text-woods-blue underline decoration-woods-blue/40 underline-offset-4 hover:text-cream" href={outbound.depop.href} target="_blank" rel="noreferrer">
               Depop
@@ -180,17 +182,17 @@ export function Threshold() {
         </div>
 
         {/* Scroll hint */}
-        <div ref={hintRef} className="pointer-events-none absolute inset-x-0 bottom-8 flex flex-col items-center gap-3 text-cream/80">
+        <div ref={hintRef} className="pointer-events-none absolute inset-x-0 bottom-28 flex flex-col md:bottom-8 items-center gap-3 text-cream/80">
           <span className="label-caps text-shadow-soft">Scroll to walk</span>
           <span className="footsteps" aria-hidden>
             <i /><i /><i /><i />
           </span>
         </div>
 
-        <SkyDial time={time} />
+        <SkyDial time={time} hideOnPhone={clearingOn} />
 
         {!clearingOn && (
-          <button onClick={skip} className="absolute bottom-6 right-5 z-10 label-caps rounded-full px-4 py-3 text-cream/70 hover:text-cream md:right-10">
+          <button onClick={skip} className="absolute right-3 top-[4.6rem] z-10 label-caps rounded-full px-4 py-3 text-cream/70 hover:text-cream md:bottom-6 md:right-10 md:top-auto">
             Skip the walk &rarr;
           </button>
         )}
@@ -214,17 +216,18 @@ function Beat({
       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center"
       style={{ opacity: 0, visibility: 'hidden' }}
     >
-      {children}
+      <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_70%_32%_at_center,rgba(4,10,7,0.5),transparent_72%)] md:bg-[radial-gradient(ellipse_48%_30%_at_center,rgba(4,10,7,0.42),transparent_72%)]" />
+      <div className="relative">{children}</div>
     </div>
   );
 }
 
-function SkyDial({ time }: { time: TimeOfDay }) {
+function SkyDial({ time, hideOnPhone }: { time: TimeOfDay; hideOnPhone?: boolean }) {
   const override = useWoods((s) => s.timeOverride);
   const setOverride = useWoods((s) => s.setTimeOverride);
   const order: TimeOfDay[] = ['dawn', 'day', 'dusk', 'night'];
   return (
-    <div className="absolute bottom-6 left-5 z-10 md:left-10">
+    <div className={`absolute bottom-5 left-1/2 z-10 ${hideOnPhone ? 'hidden md:block' : ''} -translate-x-1/2 text-center md:bottom-6 md:left-10 md:translate-x-0 md:text-left`}>
       <div className="flex items-center gap-1 rounded-full border border-cream/15 bg-black/20 p-1 backdrop-blur-md">
         {order.map((t) => (
           <button
@@ -237,7 +240,7 @@ function SkyDial({ time }: { time: TimeOfDay }) {
           </button>
         ))}
       </div>
-      <p className="mt-2 pl-3 text-[11px] tracking-wide text-cream/55 text-shadow-soft">
+      <p className="mt-2 text-[11px] md:pl-3 tracking-wide text-cream/55 text-shadow-soft">
         {override ? (
           <button className="underline underline-offset-2 hover:text-cream" onClick={() => setOverride(null)}>
             Back to your own sky

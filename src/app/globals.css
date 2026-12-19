@@ -294,7 +294,7 @@ html.lenis, html.lenis body { height: auto; }
 .arch-inner {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   border-radius: 999px 999px 17px 17px;
-  padding: 3.2rem 1rem 1.6rem;
+  padding: 2.1rem .8rem 1.2rem;
   flex: 1;
   background: radial-gradient(120% 80% at 50% 0%, rgba(241,232,212,.12), rgba(8,16,12,.55) 60%), rgba(8,16,12,.42);
   backdrop-filter: blur(10px) saturate(1.1);
@@ -366,3 +366,40 @@ html.lenis, html.lenis body { height: auto; }
 @keyframes steam { 0% { transform: translateY(30%) scale(.6); opacity: 0; } 30% { opacity: .8; } 100% { transform: translateY(-60%) scale(1.4) rotate(12deg); opacity: 0; } }
 .pour { position: absolute; left: 50%; top: -6%; width: 8px; height: 56%; margin-left: -4px; border-radius: 6px; background: linear-gradient(180deg, rgba(233,238,240,0), rgba(233,238,240,.85) 30%, rgba(233,238,240,.6)); filter: blur(.6px); animation: pour 1.6s ease both; }
 @keyframes pour { 0% { transform: scaleY(0); transform-origin: top; } 15% { transform: scaleY(1); } 85% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
+
+/* Apothecary: herbarium specimen sheets */
+.specimen {
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(241,232,212,.07), transparent 60%),
+    linear-gradient(180deg, #13211a, #0d1712);
+  box-shadow: inset 0 0 0 1px rgba(241,232,212,.09), 0 20px 50px -30px rgba(0,0,0,.8);
+}
+.specimen:hover { box-shadow: inset 0 0 0 1px rgba(241,232,212,.2), 0 30px 60px -30px rgba(0,0,0,.9), 0 0 50px -20px rgba(226,173,98,.25); }
+.specimen-tape {
+  width: 54px; height: 14px; border-radius: 2px; transform-origin: center;
+  background: linear-gradient(90deg, rgba(241,232,212,.16), rgba(241,232,212,.1));
+  box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  rotate: -4deg;
+}
+input[type='checkbox'] {
+  appearance: none; -webkit-appearance: none;
+  width: 1rem; height: 1rem; border-radius: 999px; flex: none;
+  border: 1px solid rgba(241,232,212,.3); background: transparent;
+  display: inline-grid; place-content: center; cursor: pointer; transition: all .25s;
+}
+input[type='checkbox']::before {
+  content: ''; width: .45rem; height: .45rem; border-radius: 999px;
+  background: var(--woods-blue); transform: scale(0); transition: transform .25s;
+  box-shadow: 0 0 8px var(--woods-blue);
+}
+input[type='checkbox']:checked { border-color: var(--woods-blue); }
+input[type='checkbox']:checked::before { transform: scale(1); }
+.herb-hero {
+  background:
+    radial-gradient(50% 60% at 80% 30%, rgba(226,173,98,.14), transparent 70%),
+    radial-gradient(60% 70% at 10% 100%, rgba(79,107,63,.25), transparent 70%),
+    linear-gradient(180deg, #102018, #0a130e 80%, #08100c);
+}
+@keyframes breathe { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-6px) rotate(1deg); } }
+.breathe { animation: breathe 9s ease-in-out infinite; transform-origin: 50% 90%; }
+@media (prefers-reduced-motion: reduce) { .breathe { animation: none; } }

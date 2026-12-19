@@ -51,8 +51,8 @@ export function TableOfContents({ items }: TableOfContentsProps) {
 
   return (
     <nav className="hidden lg:block">
-      <div className="sticky top-24 space-y-1">
-        <span className="mb-3 block text-[11px] font-medium uppercase tracking-wider text-gray-500">
+      <div className="sticky top-32 space-y-1">
+        <span className="mb-4 block label-caps text-cream/40">
           On this page
         </span>
         {items.map((item) => (

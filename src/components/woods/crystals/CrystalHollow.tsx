@@ -11,7 +11,15 @@ import { AddToBasket } from '../AddToBasket';
 export function CrystalHollow() {
   const root = useRef<HTMLDivElement>(null!);
   const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    setReady(true);
+    const mq = window.matchMedia('(max-width: 767px)');
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   const amethyst = crystals.find((c) => c.slug === 'amethyst-point')!;
   const hero = { ...amethyst, slug: 'amethyst-hero', form: 'cluster' as const };
   const left = crystals.find((c) => c.slug === 'citrine')!;
@@ -22,10 +30,10 @@ export function CrystalHollow() {
       {/* Hero */}
       <section className="relative h-[92svh] min-h-[620px] overflow-hidden">
         <View className="absolute inset-0">
-          <PerspectiveCamera makeDefault position={[0, 0.35, 5.2]} fov={38} />
+          <PerspectiveCamera makeDefault position={narrow ? [0, 0.2, 7.4] : [0, 0.35, 5.2]} fov={38} />
           <CrystalLights />
           <Backdrop colors={['#7b4fb8', '#9cc7ea']} />
-          <group position={[1.35, -0.1, 0]}>
+          <group position={narrow ? [0.1, 1.25, 0] : [1.35, -0.1, 0]} scale={narrow ? 0.82 : 1}>
             <CrystalMesh crystal={hero} scale={1.65} spin={0.14} />
             <group position={[-1.3, -0.62, -1.4]}>
               <CrystalMesh crystal={left} scale={0.75} spin={-0.12} />
@@ -56,7 +64,7 @@ export function CrystalHollow() {
       <section className="relative z-10 mx-auto max-w-7xl px-4 pb-28 md:px-8">
         <div className="mb-12 flex flex-col items-center text-center">
           <p className="label-caps text-cream/50">The collection</p>
-          <p className="mt-2 font-display text-3xl italic text-cream md:text-4xl">Hover to turn a stone in the light</p>
+          <p className="mt-2 font-display text-3xl italic text-cream md:text-4xl">Every stone, turning in the light</p>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-12 md:grid-cols-3 md:gap-x-8">
           {crystals.map((c) => (
@@ -107,12 +115,12 @@ function CrystalCard({ crystal }: { crystal: Crystal }) {
           {crystal.form}
         </span>
       </div>
-      <div className="mt-5 flex items-start justify-between gap-3 px-1">
+      <div className="mt-4 flex flex-col gap-3 px-1 md:mt-5 md:flex-row md:items-start md:justify-between">
         <div>
           <p className="font-display text-2xl text-cream md:text-3xl">{crystal.name}</p>
           <p className="mt-1 text-sm text-cream/55">{crystal.keywords.join(' \u00b7 ')}</p>
         </div>
-        <div className="flex flex-col items-end gap-2">
+        <div className="flex items-center justify-between gap-2 md:flex-col md:items-end">
           <span className="font-display text-xl text-cream tabular-nums">${crystal.price}</span>
           <AddToBasket kind="crystal" slug={crystal.slug} variant="ghost" label="Add" />
         </div>

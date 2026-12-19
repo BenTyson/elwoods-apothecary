@@ -98,10 +98,7 @@ export default async function TeaPage({ params }: { params: Promise<{ slug: stri
             <Pill variant={getTeaTypeVariant(tea.teaType)}>
               {formatLabel(tea.teaType)} Tea
             </Pill>
-            <span className="text-sm text-gray-400">{tea.origin.country}</span>
-            {tea.origin.region && (
-              <span className="text-sm text-gray-500">{tea.origin.region}</span>
-            )}
+<span className="label-caps text-cream/50">{tea.origin.country}</span>
           </>
         }
       />
