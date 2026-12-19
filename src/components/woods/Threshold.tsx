@@ -169,7 +169,7 @@ export function Threshold() {
             ))}
           </div>
           <p className="relative mt-6 text-center text-sm text-cream/80 md:mt-8 text-shadow-soft">
-            Looking for the wardrobe? Her vintage lives on{' '}
+            Looking for the wardrobe? Our vintage lives on{' '}
             <a className="text-woods-blue underline decoration-woods-blue/40 underline-offset-4 hover:text-cream" href={outbound.depop.href} target="_blank" rel="noreferrer">
               Depop
             </a>{' '}

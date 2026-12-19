@@ -34,7 +34,7 @@ export function WoodsFooter() {
           </div>
           <div>
             <p className="label-caps text-gray-500">The Wardrobe</p>
-            <p className="mt-4 text-gray-400">Vintage and revived clothing lives in her other shops.</p>
+            <p className="mt-4 text-gray-400">Vintage and revived clothing lives in our other shops.</p>
             <div className="mt-4 flex gap-3">
               <a href={outbound.depop.href} target="_blank" rel="noreferrer" className="rounded-full border border-cream/20 px-4 py-2 label-caps text-cream/90 hover:border-cream/60 hover:text-cream">
                 Depop &#8599;
