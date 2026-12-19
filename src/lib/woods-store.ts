@@ -1,0 +1,88 @@
+'use client';
+
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { blends } from '@/data/shop/blends';
+import { crystals } from '@/data/shop/crystals';
+
+export type ItemKind = 'blend' | 'crystal';
+export interface BasketLine {
+  kind: ItemKind;
+  slug: string;
+  qty: number;
+}
+
+export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
+
+interface WoodsState {
+  basket: BasketLine[];
+  basketOpen: boolean;
+  mapOpen: boolean;
+  sound: boolean;
+  timeOverride: TimeOfDay | null;
+  lastAdded: { slug: string; at: number } | null;
+  add: (kind: ItemKind, slug: string) => void;
+  setQty: (kind: ItemKind, slug: string, qty: number) => void;
+  setBasketOpen: (open: boolean) => void;
+  setMapOpen: (open: boolean) => void;
+  toggleSound: () => void;
+  setTimeOverride: (t: TimeOfDay | null) => void;
+}
+
+export const useWoods = create<WoodsState>()(
+  persist(
+    (set) => ({
+      basket: [],
+      basketOpen: false,
+      mapOpen: false,
+      sound: false,
+      timeOverride: null,
+      lastAdded: null,
+      add: (kind, slug) =>
+        set((s) => {
+          const existing = s.basket.find((l) => l.kind === kind && l.slug === slug);
+          const basket = existing
+            ? s.basket.map((l) => (l === existing ? { ...l, qty: l.qty + 1 } : l))
+            : [...s.basket, { kind, slug, qty: 1 }];
+          return { basket, lastAdded: { slug, at: Date.now() } };
+        }),
+      setQty: (kind, slug, qty) =>
+        set((s) => ({
+          basket:
+            qty <= 0
+              ? s.basket.filter((l) => !(l.kind === kind && l.slug === slug))
+              : s.basket.map((l) => (l.kind === kind && l.slug === slug ? { ...l, qty } : l)),
+        })),
+      setBasketOpen: (basketOpen) => set({ basketOpen, mapOpen: false }),
+      setMapOpen: (mapOpen) => set({ mapOpen, basketOpen: false }),
+      toggleSound: () => set((s) => ({ sound: !s.sound })),
+      setTimeOverride: (timeOverride) => set({ timeOverride }),
+    }),
+    {
+      name: 'elwoods-basket',
+      partialize: (s) => ({ basket: s.basket, timeOverride: s.timeOverride }),
+    }
+  )
+);
+
+export function lineDetails(line: BasketLine) {
+  if (line.kind === 'blend') {
+    const b = blends.find((x) => x.slug === line.slug);
+    return b ? { name: b.name, price: b.price, sub: b.size, color: b.label } : null;
+  }
+  const c = crystals.find((x) => x.slug === line.slug);
+  return c ? { name: c.name, price: c.price, sub: c.size, color: c.colors[0] } : null;
+}
+
+export function timeFromClock(date = new Date()): TimeOfDay {
+  const h = date.getHours() + date.getMinutes() / 60;
+  if (h >= 5 && h < 8) return 'dawn';
+  if (h >= 8 && h < 16.5) return 'day';
+  if (h >= 16.5 && h < 19.5) return 'dusk';
+  return 'night';
+}
+
+export function isWinter(date = new Date()) {
+  const m = date.getMonth();
+  return m === 11 || m <= 1;
+}

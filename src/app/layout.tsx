@@ -1,44 +1,47 @@
-import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
-import { Instrument_Serif } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import { Cormorant_Garamond, Source_Serif_4 } from 'next/font/google';
 import './globals.css';
-import { Header } from '@/components/layout/Header';
-import { Footer } from '@/components/layout/Footer';
+import { Hud } from '@/components/woods/hud/Hud';
+import { WoodsFooter } from '@/components/woods/WoodsFooter';
 
-const geist = Geist({
+const display = Cormorant_Garamond({
   subsets: ['latin'],
-  variable: '--font-geist',
-});
-
-const geistMono = Geist_Mono({
-  subsets: ['latin'],
-  variable: '--font-geist-mono',
-});
-
-const instrumentSerif = Instrument_Serif({
-  weight: '400',
-  subsets: ['latin'],
+  weight: ['300', '400', '500', '600'],
   style: ['normal', 'italic'],
-  variable: '--font-instrument-serif',
+  variable: '--ff-display',
+  display: 'swap',
+});
+
+const text = Source_Serif_4({
+  subsets: ['latin'],
+  weight: ['300', '400', '500', '600'],
+  style: ['normal', 'italic'],
+  variable: '--ff-text',
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'El Woods Apothecary | The Forest Provides',
+  title: 'El Woods | Tea, Crystals & Apothecary',
   description:
-    "Where ancient plant wisdom meets modern understanding. Explore our herbal knowledge base, learn preparation methods, and discover nature's remedies.",
+    'Step into the woods. Small-batch tea blends, crystals, and a living library of plant knowledge from El Woods.',
+  openGraph: {
+    title: 'El Woods | Tea, Crystals & Apothecary',
+    description: 'Step into the woods. Small-batch tea blends, crystals, and a living library of plant knowledge.',
+    type: 'website',
+  },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = {
+  themeColor: '#08100c',
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable} ${instrumentSerif.variable}`}>
-      <body className="min-h-screen bg-gray-950 text-gray-300 font-sans antialiased">
-        <Header />
+    <html lang="en" className={`${display.variable} ${text.variable}`}>
+      <body className="grain min-h-screen bg-gray-950 font-text text-gray-300 antialiased">
+        <Hud />
         <main>{children}</main>
-        <Footer />
+        <WoodsFooter />
       </body>
     </html>
   );
