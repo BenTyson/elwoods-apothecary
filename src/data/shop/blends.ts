@@ -36,6 +36,7 @@ export interface Blend {
   tagline: string;
   story: string;
   mood: string; // one word for filtering ("calm", "bright"...)
+  hero: BotanicalKey; // the drawing printed on the tin label
   ingredients: BlendIngredient[];
   tasting: string[];
   caffeine: 'none' | 'low' | 'moderate' | 'high';
@@ -55,6 +56,7 @@ export const blends: Blend[] = [
     story:
       'A soft, floral cup for when the woods go quiet. Chamomile and lavender settle the mind while lemon balm keeps it bright and green.',
     mood: 'calm',
+    hero: 'chamomile',
     ingredients: [
       { name: 'Chamomile', plantId: 'chamomile', botanical: 'chamomile' },
       { name: 'Lavender', plantId: 'lavender', botanical: 'lavender' },
@@ -77,6 +79,7 @@ export const blends: Blend[] = [
     story:
       'A green tea morning blend with lemongrass and a spark of ginger. Clean, awake and gentle on the stomach.',
     mood: 'bright',
+    hero: 'lemongrass',
     ingredients: [
       { name: 'Sencha green tea', teaId: 'sencha', botanical: 'tealeaf' },
       { name: 'Lemongrass', botanical: 'lemongrass' },
@@ -99,6 +102,7 @@ export const blends: Blend[] = [
     story:
       'Malty Assam simmered with cinnamon bark, cardamom, ginger and clove. Built for oat milk and cold mornings.',
     mood: 'cozy',
+    hero: 'cinnamon',
     ingredients: [
       { name: 'Assam black tea', teaId: 'assam', botanical: 'tealeaf' },
       { name: 'Cinnamon bark', botanical: 'cinnamon' },
@@ -122,6 +126,7 @@ export const blends: Blend[] = [
     story:
       'Peppermint, fennel and ginger for after a big meal. Cooling first, then a gentle warmth that settles everything down.',
     mood: 'settle',
+    hero: 'mint',
     ingredients: [
       { name: 'Peppermint', plantId: 'peppermint', botanical: 'mint' },
       { name: 'Fennel seed', botanical: 'fennel' },
@@ -143,6 +148,7 @@ export const blends: Blend[] = [
     story:
       'Elderberry, hibiscus and rosehip brew into a jewel-red, tart and fruity tea. Lovely hot with honey or iced in summer.',
     mood: 'restore',
+    hero: 'elderberry',
     ingredients: [
       { name: 'Elderberry', plantId: 'elderberry', botanical: 'elderberry' },
       { name: 'Hibiscus', botanical: 'hibiscus' },
@@ -165,6 +171,7 @@ export const blends: Blend[] = [
     story:
       'A caffeine-free coffee alternative. Roasted dandelion and chicory root with cacao nibs and cinnamon: dark, earthy and a little sweet.',
     mood: 'grounded',
+    hero: 'cacao',
     ingredients: [
       { name: 'Roasted dandelion root', botanical: 'root' },
       { name: 'Chicory root', botanical: 'root' },
@@ -187,6 +194,7 @@ export const blends: Blend[] = [
     story:
       'Delicate jasmine green tea with rose petals and a little hibiscus for colour. Floral, gentle and made for sharing.',
     mood: 'tender',
+    hero: 'rose',
     ingredients: [
       { name: 'Jasmine green tea', teaId: 'jasmine-green', botanical: 'tealeaf' },
       { name: 'Rose petals', botanical: 'rose' },
@@ -208,6 +216,7 @@ export const blends: Blend[] = [
     story:
       'Ceylon black tea scented with bergamot, with lavender buds folded through. An Earl Grey that went for a walk in the pines.',
     mood: 'classic',
+    hero: 'lavender',
     ingredients: [
       { name: 'Ceylon black tea', teaId: 'ceylon', botanical: 'tealeaf' },
       { name: 'Bergamot', teaId: 'earl-grey', botanical: 'citrus' },

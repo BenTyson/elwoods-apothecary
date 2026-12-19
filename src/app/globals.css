@@ -301,3 +301,65 @@ html.lenis, html.lenis body { height: auto; }
 .arch-card:hover .arch-inner { background: radial-gradient(120% 80% at 50% 0%, rgba(241,232,212,.22), rgba(8,16,12,.45) 60%), rgba(8,16,12,.3); }
 .arch-card:hover { box-shadow: 0 0 60px -10px rgba(226,173,98,.35); }
 @media (min-width: 768px) { .arch-inner { padding: 4.2rem 1.4rem 2rem; } }
+
+/* Tea Grove */
+.grove-hero {
+  background:
+    radial-gradient(60% 50% at 50% 0%, rgba(226,173,98,.22), transparent 70%),
+    radial-gradient(80% 60% at 50% 110%, rgba(79,107,63,.35), transparent 70%),
+    linear-gradient(180deg, #132219 0%, #0c1712 60%, #08100c 100%);
+}
+.grove-hero::after { content: ''; position: absolute; inset: auto 0 0 0; height: 30%; background: linear-gradient(180deg, transparent, #08100c); pointer-events: none; }
+.dapple { position: absolute; inset: 0; overflow: hidden; }
+.dapple i {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255,226,170,.22), rgba(255,226,170,0));
+  filter: blur(6px);
+  animation: dapple 18s ease-in-out infinite alternate;
+}
+.dapple i:nth-child(1) { width: 38vw; height: 38vw; left: 8%; top: -10%; }
+.dapple i:nth-child(2) { width: 22vw; height: 22vw; left: 58%; top: 6%; animation-duration: 23s; }
+.dapple i:nth-child(3) { width: 14vw; height: 14vw; left: 36%; top: 40%; animation-duration: 15s; }
+.dapple i:nth-child(4) { width: 30vw; height: 30vw; left: 70%; top: 45%; animation-duration: 27s; }
+.dapple i:nth-child(5) { width: 18vw; height: 18vw; left: 2%; top: 55%; animation-duration: 20s; }
+@keyframes dapple { 0% { transform: translate(0,0) scale(1); opacity: .6; } 50% { opacity: 1; } 100% { transform: translate(4vw, 3vh) scale(1.15); opacity: .7; } }
+
+.leaf-fall { position: absolute; top: -40px; animation-name: leafFall; animation-timing-function: linear; animation-iteration-count: infinite; }
+@keyframes leafFall {
+  0% { transform: translate(0, -5vh) rotate(var(--rot)); }
+  25% { transform: translate(var(--sway), 25vh) rotate(calc(var(--rot) + 90deg)); }
+  50% { transform: translate(calc(var(--sway) * -0.4), 55vh) rotate(calc(var(--rot) + 180deg)); }
+  75% { transform: translate(var(--sway), 85vh) rotate(calc(var(--rot) + 270deg)); }
+  100% { transform: translate(0, 115vh) rotate(calc(var(--rot) + 360deg)); }
+}
+
+.tin-card { animation: mistIn 1.2s cubic-bezier(.2,.7,.1,1) both; }
+.tin-lid { transition: transform .7s cubic-bezier(.3,1.4,.5,1); transform-origin: 100px 60px; }
+.tin-card:hover .tin-lid { transform: translateY(-14px) rotate(-4deg); }
+.tin-glow { position: absolute; left: 10%; right: 10%; top: 5%; bottom: 0; opacity: 0; transition: opacity .8s; filter: blur(20px); }
+.tin-card:hover .tin-glow { opacity: 1; }
+.shelf {
+  position: relative; height: 16px; margin: -6px -24px 0;
+  background: linear-gradient(180deg, #6b4e33 0%, #4a3322 35%, #2b1d13 100%);
+  box-shadow: 0 18px 30px -8px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,220,170,.25);
+}
+.shelf::after { content: ''; position: absolute; inset: 0; opacity: .35; background: repeating-linear-gradient(90deg, transparent 0 40px, rgba(0,0,0,.25) 40px 41px, transparent 41px 97px), repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .leaf-fall, .dapple i { animation: none; }
+}
+
+/* Steep cup */
+.leaf-swirl { transform-origin: 200px 200px; animation: swirl 26s linear infinite; }
+@keyframes swirl { to { transform: rotate(360deg); } }
+.ripple { transform-origin: 200px 200px; animation: ripple 3.2s ease-out infinite; }
+@keyframes ripple { 0% { transform: scale(.35); opacity: .9; } 100% { transform: scale(1.05); opacity: 0; } }
+.steam {
+  position: absolute; top: 18%; width: 18%; height: 36%;
+  background: radial-gradient(closest-side, rgba(255,255,255,.22), transparent);
+  filter: blur(14px); border-radius: 50%;
+  animation: steam 4.4s ease-in infinite; opacity: 0;
+}
+@keyframes steam { 0% { transform: translateY(30%) scale(.6); opacity: 0; } 30% { opacity: .8; } 100% { transform: translateY(-60%) scale(1.4) rotate(12deg); opacity: 0; } }
+.pour { position: absolute; left: 50%; top: -6%; width: 8px; height: 56%; margin-left: -4px; border-radius: 6px; background: linear-gradient(180deg, rgba(233,238,240,0), rgba(233,238,240,.85) 30%, rgba(233,238,240,.6)); filter: blur(.6px); animation: pour 1.6s ease both; }
+@keyframes pour { 0% { transform: scaleY(0); transform-origin: top; } 15% { transform: scaleY(1); } 85% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }

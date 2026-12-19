@@ -60,10 +60,10 @@ export function Hud() {
     <>
       <header
         className={`fixed inset-x-0 top-0 z-50 transition-all duration-700 ${
-          !isHome && scrolled ? 'bg-gradient-to-b from-gray-950/90 via-gray-950/60 to-transparent' : ''
+          !isHome && scrolled ? 'bg-gray-950/75 backdrop-blur-xl shadow-[0_1px_0_rgba(241,232,212,0.06)]' : ''
         }`}
       >
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between px-5 py-4 md:px-10 md:py-6">
+        <div className={`mx-auto flex max-w-[1600px] items-center justify-between px-5 transition-all duration-500 md:px-10 ${!isHome && scrolled ? 'py-3 md:py-3' : 'py-4 md:py-6'}`}>
           <Link
             href="/"
             aria-label="El Woods home"

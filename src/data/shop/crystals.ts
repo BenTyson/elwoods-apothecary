@@ -29,7 +29,7 @@ export const crystals: Crystal[] = [
     name: 'Amethyst',
     mineral: 'Quartz (SiO₂) with iron',
     form: 'point',
-    colors: ['#7b4fb8', '#d8c2ff'],
+    colors: ['#a050d0', '#f0a6ff'],
     opacity: 'translucent',
     sheen: 'glassy',
     hardness: '7',
