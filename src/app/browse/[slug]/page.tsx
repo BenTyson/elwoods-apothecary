@@ -94,7 +94,7 @@ export default async function PlantPage({ params }: { params: Promise<{ slug: st
       <div className="mx-auto max-w-5xl px-6 py-12">
         <div className="flex gap-12">
           {/* Sidebar TOC */}
-          <aside className="w-48 flex-shrink-0">
+          <aside className="hidden w-48 flex-shrink-0 lg:block">
             <TableOfContents items={tocItems} />
           </aside>
 
