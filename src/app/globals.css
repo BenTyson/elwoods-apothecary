@@ -111,6 +111,7 @@
 
 }
 
+@layer base {
 /* Base styles */
 html {
   -webkit-font-smoothing: antialiased;
@@ -171,6 +172,8 @@ a {
 
 a:hover {
   color: var(--accent-300);
+}
+
 }
 
 /* Animation keyframes */
