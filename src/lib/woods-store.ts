@@ -22,6 +22,8 @@ interface WoodsState {
   timeOverride: TimeOfDay | null;
   /** The light on the opening walk, which passes from dawn to night as you go deeper. */
   walkTime: TimeOfDay | null;
+  /** True while the walker is near the creek, so the water can be heard. */
+  walkCreek: boolean;
   lastAdded: { slug: string; at: number } | null;
   add: (kind: ItemKind, slug: string) => void;
   setQty: (kind: ItemKind, slug: string, qty: number) => void;
@@ -30,6 +32,7 @@ interface WoodsState {
   toggleSound: () => void;
   setTimeOverride: (t: TimeOfDay | null) => void;
   setWalkTime: (t: TimeOfDay | null) => void;
+  setWalkCreek: (on: boolean) => void;
 }
 
 export const useWoods = create<WoodsState>()(
@@ -41,6 +44,7 @@ export const useWoods = create<WoodsState>()(
       sound: false,
       timeOverride: null,
       walkTime: null,
+      walkCreek: false,
       lastAdded: null,
       add: (kind, slug) =>
         set((s) => {
@@ -62,6 +66,7 @@ export const useWoods = create<WoodsState>()(
       toggleSound: () => set((s) => ({ sound: !s.sound })),
       setTimeOverride: (timeOverride) => set({ timeOverride }),
       setWalkTime: (walkTime) => set({ walkTime }),
+      setWalkCreek: (walkCreek) => set({ walkCreek }),
     }),
     {
       name: 'elwoods-basket',

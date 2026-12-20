@@ -1,16 +1,13 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Wordmark } from './Wordmark';
 import { useWoodsTime } from '@/lib/use-woods-time';
 import { useWoods, timeAtDepth } from '@/lib/woods-store';
 import { ambience } from '@/lib/ambience';
-import { places } from '@/data/shop/places';
 import { outbound } from '@/data/shop/links';
-import { ArrowIcon } from './hud/icons';
-import { PlaceGlyph } from './PlaceGlyph';
+import { Clearing, type Gather } from './Clearing';
 
 const ForestCanvas = dynamic(() => import('./forest/ForestScene'), { ssr: false });
 
@@ -34,6 +31,7 @@ function beatOpacity(p: number, [a, b, c, d]: [number, number, number, number]) 
 export function Threshold() {
   const wrap = useRef<HTMLDivElement>(null);
   const progress = useRef(0);
+  const gather = useRef<Gather>({ x: 0, y: 0, on: 0 });
   const beatRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hintRef = useRef<HTMLDivElement>(null);
   const { winter, ready } = useWoodsTime();
@@ -71,6 +69,9 @@ export function Threshold() {
         if (hintRef.current) hintRef.current.style.opacity = String(Math.max(0, 1 - p * 18));
         const wt = timeAtDepth(p);
         if (useWoods.getState().walkTime !== wt) useWoods.getState().setWalkTime(wt);
+        // the creek crosses the trail at about 78% of the walk
+        const creek = Math.abs(p - 0.776) < 0.07;
+        if (useWoods.getState().walkCreek !== creek) useWoods.getState().setWalkCreek(creek);
         const on = p > 0.88;
         setClearingOn((prev) => (prev !== on ? on : prev));
       }
@@ -136,7 +137,7 @@ export function Threshold() {
   return (
     <div ref={wrap} className="relative" style={{ height: '1000vh' }}>
       <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#0b1510]">
-        {ready && <ForestCanvas progress={progress} winter={winter} quality={quality} />}
+        {ready && <ForestCanvas progress={progress} gather={gather} winter={winter} quality={quality} />}
 
         {/* atmosphere layers */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(4,8,6,0.55)_100%)]" />
@@ -193,26 +194,7 @@ export function Threshold() {
           <h2 className="relative mt-2 text-center font-display text-[2rem] leading-tight italic md:mt-3 text-cream text-shadow-soft md:text-6xl">
             Where does the trail take you?
           </h2>
-          <div className="relative mt-6 grid w-full max-w-6xl grid-cols-2 gap-3 md:mt-14 md:grid-cols-4 md:gap-5">
-            {places.map((p, i) => (
-              <Link
-                key={p.key}
-                href={p.href}
-                className={`arch-card group ${clearingOn ? 'is-on' : ''}`}
-                style={{ transitionDelay: clearingOn ? `${i * 90}ms` : '0ms' }}
-              >
-                <span className="arch-inner">
-                  <PlaceGlyph place={p.key} className="h-11 w-11 text-cream/90 transition-transform duration-700 group-hover:-translate-y-1 md:h-16 md:w-16" />
-                  <span className="mt-3 font-display text-[1.45rem] leading-tight text-cream md:text-3xl">{p.name.replace('The ', '')}</span>
-                  <span className="mt-2 hidden min-h-[2.6em] text-sm leading-snug text-cream/70 md:block">{p.line}</span>
-                  <span className="mt-auto flex items-center gap-2 pt-4 label-caps text-woods-blue">
-                    {p.label}
-                    <ArrowIcon className="h-3 w-6 transition-transform duration-500 group-hover:translate-x-1" />
-                  </span>
-                </span>
-              </Link>
-            ))}
-          </div>
+          <Clearing on={clearingOn} gather={gather} />
           <p className="relative mt-6 text-center text-sm text-cream/80 md:mt-8 text-shadow-soft">
             Looking for the wardrobe? Our vintage lives on{' '}
             <a className="text-woods-blue underline decoration-woods-blue/40 underline-offset-4 hover:text-cream" href={outbound.depop.href} target="_blank" rel="noreferrer">

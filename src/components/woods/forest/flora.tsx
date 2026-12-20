@@ -6,9 +6,9 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import type { LivePalette } from './palettes';
-import { CLEARING, DEER_SPOTS, depthAt, inClearing, trunkLayout, type Shared } from './layout';
+import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, trunkLayout, type Shared } from './layout';
 export { nearDeer } from './layout';
-import { makeDeerTexture, makeFlowerTexture, rng } from './textures';
+import { FLOWER_KINDS, makeDeerTexture, makeFlowerTexture, rng } from './textures';
 
 /* ------------------------------------------------------------------------ */
 /* Pines: stacked tiers of drooping, needled boughs                          */
@@ -154,8 +154,9 @@ export function Flowers({ live, shared, count }: { live: LivePalette; shared: Sh
         const off = 0.95 + Math.pow(r(), 1.7) * 18;
         x = PATH_JS(z) + side * off;
       }
+      if (inCreek(x, z, 0.3)) continue;
       // drifts: flowers grow in clumps of one kind
-      const kind = Math.floor(((Math.sin(x * 0.21) + Math.sin(z * 0.17 + 1.3)) * 0.25 + 0.5) * 4 + r() * 1.2) % 4;
+      const kind = Math.floor(((Math.sin(x * 0.21) + Math.sin(z * 0.17 + 1.3)) * 0.25 + 0.5) * FLOWER_KINDS + (Math.sin(z * 0.031) * 0.5 + 0.5) * 5 + r() * 1.4) % FLOWER_KINDS;
       const s = (0.38 + r() * 0.42) * (0.85 + 0.5 * depthAt(z));
       data.push(x, z, s, kind + r() * 0.99);
     }
@@ -180,12 +181,15 @@ export function Flowers({ live, shared, count }: { live: LivePalette; shared: Sh
           void main() {
             float kind = floor(aData.w);
             vSeed = fract(aData.w);
-            vUv = vec2((uv.x * 0.96 + 0.02 + kind) / 4.0, uv.y);
+            float col4 = mod(kind, 4.0);
+            float row = floor(kind / 4.0);
+            vUv = vec2((uv.x * 0.96 + 0.02 + col4) / 4.0, (uv.y * 0.97 + 0.015 + (2.0 - row)) / 3.0);
             vKind = kind;
             float rot = vSeed * 6.2831;
             vec3 p = position;
             p.xz = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * p.xz;
             p *= aData.z;
+            if (kind == 4.0 || kind == 6.0) p.y *= 1.5;
             vec3 w = vec3(aData.x, 0.0, aData.y) + p;
             vec2 wd = windAt(vec2(aData.x, aData.y), vSeed * 6.2831);
             w.xz += wd * 0.1 * uv.y * uv.y * aData.z;
@@ -206,8 +210,12 @@ export function Flowers({ live, shared, count }: { live: LivePalette; shared: Sh
             col += uSunColor * base * pow(max(dot(V, uSunDir), 0.0), 3.0) * 0.8;
             vec3 fogged = applyFog(col, vWorld);
             // at night the blue bells and white stars glow softly
-            float glows = (step(2.5, vKind) + step(vKind, 0.5) * 0.6) * petal;
-            vec3 glowCol = mix(vec3(0.5, 0.75, 1.0), vec3(0.75, 0.95, 1.0), step(vKind, 0.5));
+            // bluebells, forget-me-nots, daisies and yarrow
+            float k = vKind;
+            float blue = (abs(k - 3.0) < 0.5 || abs(k - 11.0) < 0.5) ? 1.0 : 0.0;
+            float white = (k < 0.5 || abs(k - 5.0) < 0.5) ? 0.6 : 0.0;
+            float glows = (blue + white) * petal;
+            vec3 glowCol = mix(vec3(0.5, 0.75, 1.0), vec3(0.75, 0.95, 1.0), step(0.5, white));
             float pulse = 0.75 + 0.25 * sin(uTime * 1.1 + vSeed * 30.0);
             fogged = mix(fogged, glowCol * 1.15 * pulse, glows * uGlow * 0.85);
             gl_FragColor = vec4(fogged, 1.0);
@@ -267,6 +275,7 @@ export function Stones({ live, shared, count }: { live: LivePalette; shared: Sha
       const off = 1.6 + s * 1.1 + Math.pow(r(), 1.4) * 30;
       const x = PATH_JS(z) + side * off;
       if (inClearing(x, z, 1) && r() < 0.7) continue;
+      if (inCreek(x, z, s * 1.3 + 0.3)) continue;
       e.set((r() - 0.5) * 0.4, r() * 6.28, (r() - 0.5) * 0.4);
       q.setFromEuler(e);
       m.compose(new THREE.Vector3(x, s * 0.12, z), q, new THREE.Vector3(s * (1 + r() * 0.6), s * (0.5 + r() * 0.4), s * (1 + r() * 0.5)));
@@ -282,6 +291,7 @@ export function Stones({ live, shared, count }: { live: LivePalette; shared: Sha
       const off = 2.6 + len * 0.5 + Math.pow(r(), 1.3) * 26;
       const x = PATH_JS(z) + side * off;
       if (inClearing(x, z, 3)) continue;
+      if (inCreek(x, z, len * 0.55 + 1)) continue;
       // lie mostly along the trail so they never block it
       const yaw = (r() - 0.5) * 1.2 + (r() < 0.5 ? 0 : Math.PI / 2) * (off > 9 ? 1 : 0);
       e.set(0, yaw, (r() - 0.5) * 0.08);

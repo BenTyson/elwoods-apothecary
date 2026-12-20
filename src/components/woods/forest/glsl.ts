@@ -4,6 +4,11 @@
 
 export const PATH_JS = (z: number) => Math.sin(z * 0.045) * 3.2 + Math.sin(z * 0.013 + 1.3) * 5.0;
 
+/** A creek winds across the trail near the end of the walk; the trail crosses it on an old bridge. */
+export const CREEK_Z0 = -116;
+export const CREEK_JS = (x: number) => CREEK_Z0 + Math.sin(x * 0.07 + 0.5) * 3.5 + Math.sin(x * 0.19 + 2.0) * 1.2;
+export const CREEK_HALF_JS = (x: number) => 2.0 + Math.sin(x * 0.13) * 0.4;
+
 export const common = /* glsl */ `
 uniform float uTime;
 uniform vec3 uFogColor;
@@ -15,6 +20,8 @@ uniform float uWinter;
 uniform float uMagic;
 
 float pathX(float z) { return sin(z * 0.045) * 3.2 + sin(z * 0.013 + 1.3) * 5.0; }
+float creekZ(float x) { return -116.0 + sin(x * 0.07 + 0.5) * 3.5 + sin(x * 0.19 + 2.0) * 1.2; }
+float creekHalf(float x) { return 2.0 + sin(x * 0.13) * 0.4; }
 
 float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 

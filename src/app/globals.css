@@ -280,30 +280,107 @@ html.lenis, html.lenis body { height: auto; }
 @keyframes step { 0%, 100% { opacity: 0; } 20%, 60% { opacity: .85; } }
 
 /* Arched trail markers in the clearing */
-.arch-card {
+/* The clearing: portals that grow out of the forest floor */
+.portal {
   position: relative;
   display: flex;
-  border-radius: 999px 999px 18px 18px;
-  padding: 1px;
-  background: linear-gradient(180deg, rgba(241,232,212,.55), rgba(241,232,212,.08) 70%, rgba(156,199,234,.35));
-  opacity: 0;
-  transform: translateY(26px);
-  transition: opacity 1.2s cubic-bezier(.2,.7,.2,1), transform 1.2s cubic-bezier(.2,.7,.2,1);
+  container-type: inline-size;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .5s cubic-bezier(.2,.7,.2,1);
+  will-change: transform;
 }
-.arch-card.is-on { opacity: 1; transform: none; }
-.arch-inner {
+.portal:hover { transition-duration: .15s; }
+.portal-inner {
+  position: relative; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; text-align: center;
-  border-radius: 999px 999px 17px 17px;
+  border-radius: 999px 999px 16px 16px;
   padding: 2.1rem .8rem 1.2rem;
   flex: 1;
   background: radial-gradient(120% 80% at 50% 0%, rgba(241,232,212,.12), rgba(8,16,12,.55) 60%), rgba(8,16,12,.42);
   backdrop-filter: blur(10px) saturate(1.1);
   -webkit-backdrop-filter: blur(10px) saturate(1.1);
-  transition: background .6s;
+  opacity: 0; transform: translateY(14px) scale(.97);
+  transition: opacity .3s, transform .3s, background .6s, box-shadow .6s;
 }
-.arch-card:hover .arch-inner { background: radial-gradient(120% 80% at 50% 0%, rgba(241,232,212,.22), rgba(8,16,12,.45) 60%), rgba(8,16,12,.3); }
-.arch-card:hover { box-shadow: 0 0 60px -10px rgba(226,173,98,.35); }
-@media (min-width: 768px) { .arch-inner { padding: 4.2rem 1.4rem 2rem; } }
+.portal.is-on .portal-inner {
+  opacity: 1; transform: none;
+  transition: opacity 1.4s cubic-bezier(.2,.7,.2,1) calc(var(--i) * 180ms + 700ms), transform 1.4s cubic-bezier(.2,.7,.2,1) calc(var(--i) * 180ms + 700ms), background .6s, box-shadow .6s;
+}
+.portal:hover .portal-inner, .portal:focus-visible .portal-inner {
+  background: radial-gradient(120% 80% at 50% 0%, rgba(241,232,212,.2), rgba(8,16,12,.45) 60%), rgba(8,16,12,.3);
+  box-shadow: 0 0 70px -12px rgba(226,173,98,.45), inset 0 0 40px -20px rgba(255,220,160,.5);
+}
+.portal-light {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .5s;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 30%), rgba(255,222,170,.18), transparent 60%);
+}
+.portal:hover .portal-light { opacity: 1; }
+@media (max-width: 767px) { .portal-cta { letter-spacing: .16em; } }
+.portal-name { margin-top: .75rem; font-family: var(--font-display, serif); font-size: 1.45rem; line-height: 1.15; color: var(--color-cream, #f1e8d4); }
+@media (min-width: 768px) {
+  .portal-inner { padding: 4rem 1.4rem 2rem; }
+  .portal-name { font-size: 1.9rem; }
+}
+/* the vine */
+.vine-side {
+  position: absolute; bottom: 0; width: 1.5px; height: calc(100% - 50cqw);
+  background: linear-gradient(0deg, rgba(122,150,84,.9), rgba(241,232,212,.6));
+  transform: scaleY(0); transform-origin: bottom;
+  transition: transform .2s;
+}
+.vine-side.right-0 { right: 0; } .vine-side.left-0 { left: 0; }
+.portal.is-on .vine-side { transform: scaleY(1); transition: transform .9s cubic-bezier(.5,0,.3,1) calc(var(--i) * 180ms); }
+.vine-arch { position: absolute; top: 0; left: 0; width: 100%; height: 50cqw; overflow: visible; pointer-events: none; }
+.vine-arch path {
+  fill: none; stroke: rgba(241,232,212,.6); stroke-width: 1.5px; vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .2s;
+}
+.portal.is-on .vine-arch path { stroke-dashoffset: 0; transition: stroke-dashoffset .9s cubic-bezier(.3,0,.3,1) calc(var(--i) * 180ms + 850ms); }
+.vine-leaf {
+  position: absolute; width: 17px; height: 10px; pointer-events: none;
+  transform: translate(-50%, -50%) rotate(var(--rot)) translateX(6px) scale(0);
+  transition: transform .2s;
+}
+.vine-leaf svg { width: 100%; height: 100%; overflow: visible; }
+.vine-leaf path { fill: rgba(132,160,88,.95); }
+.vine-leaf .vein { fill: none; stroke: rgba(40,58,30,.7); stroke-width: .8; }
+.portal.is-on .vine-leaf {
+  transform: translate(-50%, -50%) rotate(var(--rot)) translateX(6px) scale(1);
+  transition: transform .9s cubic-bezier(.3,1.6,.5,1) calc(var(--i) * 180ms + 1000ms + var(--k) * 70ms);
+}
+.portal:hover .vine-leaf { animation: leafRustle 1.6s ease-in-out infinite; animation-delay: calc(var(--k) * -170ms); }
+@keyframes leafRustle {
+  0%, 100% { transform: translate(-50%, -50%) rotate(var(--rot)) translateX(6px) scale(1); }
+  50% { transform: translate(-50%, -50%) rotate(calc(var(--rot) + 12deg)) translateX(6px) scale(1.08); }
+}
+/* the emblems */
+.emblem { display: block; width: 2.75rem; height: 2.75rem; color: rgba(241,232,212,.92); transition: transform .7s; }
+.emblem svg { width: 100%; height: 100%; overflow: visible; }
+.portal:hover .emblem { transform: translateY(-4px) scale(1.06); }
+@media (min-width: 768px) { .emblem { width: 4.25rem; height: 4.25rem; } }
+.emblem .steam { animation: steam 3.6s ease-in-out infinite; opacity: 0; }
+.emblem .steam.s2 { animation-delay: -1.2s; } .emblem .steam.s3 { animation-delay: -2.4s; }
+@keyframes steam { 0% { transform: translateY(4px); opacity: 0; } 35% { opacity: .85; } 100% { transform: translateY(-7px); opacity: 0; } }
+.emblem .tea-leaf { transform-origin: 45px 16px; animation: sway 4.5s ease-in-out infinite; }
+@keyframes sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(8deg); } }
+.emblem .glint { animation: glint 4.2s ease-in-out infinite; }
+@keyframes glint { 0%, 55% { transform: skewX(-20deg) translateX(0); } 100% { transform: skewX(-20deg) translateX(120px); } }
+.emblem .spark { transform-box: fill-box; transform-origin: center; animation: twinkle 2.8s ease-in-out infinite; }
+.emblem .spark.k2 { animation-delay: -.9s; } .emblem .spark.k3 { animation-delay: -1.8s; }
+@keyframes twinkle { 0%, 100% { transform: scale(.3); opacity: .2; } 50% { transform: scale(1.1); opacity: 1; } }
+.emblem .tonic { animation: tonic 3.2s linear infinite; }
+@keyframes tonic { from { transform: translateX(0); } to { transform: translateX(-32px); } }
+.emblem .bubble { animation: bubble 3s ease-in infinite; opacity: 0; }
+.emblem .bubble.b2 { animation-delay: -1s; } .emblem .bubble.b3 { animation-delay: -2s; }
+@keyframes bubble { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-16px); opacity: 0; } }
+.emblem .sprig { transform-origin: 32px 44px; animation: sway 5s ease-in-out infinite; }
+.emblem .sprout { transform-origin: 32px 30px; animation: sway 6s ease-in-out infinite; }
+.emblem .pulse { stroke-dasharray: .12 .88; stroke-dashoffset: 1; animation: pulse 2.6s linear infinite; filter: drop-shadow(0 0 3px #9cc7ea); }
+.emblem .pulse.p2 { animation-delay: -.8s; } .emblem .pulse.p3 { animation-delay: -1.7s; }
+@keyframes pulse { from { stroke-dashoffset: 1; } to { stroke-dashoffset: -.12; } }
+@media (prefers-reduced-motion: reduce) {
+  .emblem *, .portal:hover .vine-leaf { animation: none !important; }
+}
 
 /* Tea Grove */
 .grove-hero {

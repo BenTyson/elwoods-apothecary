@@ -1,7 +1,7 @@
 // Deterministic placement shared by every layer of the forest, so branches, leaves
 // and needles land on the trees they belong to.
 import * as THREE from 'three';
-import { PATH_JS } from './glsl';
+import { CREEK_HALF_JS, CREEK_JS, PATH_JS } from './glsl';
 import { rng } from './textures';
 import type { LivePalette } from './palettes';
 
@@ -22,6 +22,11 @@ export function makeShared(live: LivePalette) {
   };
 }
 export type Shared = ReturnType<typeof makeShared>;
+
+/** True in (or within pad of) the creek. */
+export function inCreek(x: number, z: number, pad = 0) {
+  return Math.abs(z - CREEK_JS(x)) < CREEK_HALF_JS(x) + pad;
+}
 
 export const DEER_SPOTS = [
   { z: -100, side: 1, off: 5.5 },
@@ -97,6 +102,7 @@ export function trunkLayout(count: number): TrunkSpot[] {
     if (Math.abs(x - PATH_JS(z + 3)) < keep + radius * 2.4 || Math.abs(x - PATH_JS(z - 3)) < keep + radius * 2.4) continue;
     if (inClearing(x, z, 2)) continue;
     if (nearDeer(x, z, 4.5 + radius * 3)) continue;
+    if (inCreek(x, z, 1.2 + radius * 2)) continue;
     const height = species === 1 ? 20 + r() * 12 : species === 2 ? 28 + r() * 18 : 40 + r() * 20;
     out.push({ x, z, radius, height, seed: r(), off, species });
   }

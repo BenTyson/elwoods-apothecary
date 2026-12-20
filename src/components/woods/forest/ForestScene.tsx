@@ -7,11 +7,15 @@ import { common, PATH_JS } from './glsl';
 import { palettes, toLive, lerpLiveArc, type LivePalette } from './palettes';
 import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
 import { Butterflies, Deer, Flowers, Pines, Stones, nearDeer } from './flora';
-import { START_Z, END_Z, CLEARING, makeShared, inClearing, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+import { Blooms, Webs } from './bloom';
+import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
 
 export interface ForestProps {
   progress: React.MutableRefObject<number>;
+  /** Where the visitor is pointing in the clearing (NDC), so the fireflies can gather there. */
+  gather?: React.MutableRefObject<{ x: number; y: number; on: number }>;
   winter: boolean;
   quality?: 'high' | 'low';
 }
@@ -31,7 +35,7 @@ export default function ForestCanvas(props: ForestProps) {
   );
 }
 
-function Forest({ progress, winter, quality = 'high' }: ForestProps) {
+function Forest({ progress, gather, winter, quality = 'high' }: ForestProps) {
   const live = useMemo(() => toLive(palettes.dawn), []);
   const shared = useMemo(() => makeShared(live), [live]);
   const scale = quality === 'low' ? 0.55 : 1;
@@ -54,6 +58,11 @@ function Forest({ progress, winter, quality = 'high' }: ForestProps) {
       <Ferns live={live} shared={shared} count={Math.round(7000 * scale)} grass />
       <Pines live={live} shared={shared} trunks={Math.round(1100 * scale)} />
       <Flowers live={live} shared={shared} count={Math.round(5200 * scale)} />
+      <Blooms live={live} shared={shared} count={Math.round(560 * scale)} />
+      <Creek live={live} shared={shared} />
+      <CreekStones live={live} shared={shared} />
+      <Bridge live={live} shared={shared} />
+      <Webs shared={shared} count={Math.round(26 * scale)} />
       <Stones live={live} shared={shared} count={Math.round(240 * scale)} />
       <Deer live={live} shared={shared} />
       <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
@@ -62,7 +71,7 @@ function Forest({ progress, winter, quality = 'high' }: ForestProps) {
       <Shafts live={live} shared={shared} />
       <Particles live={live} shared={shared} kind="motes" count={Math.round(900 * scale)} />
       <Particles live={live} shared={shared} kind="leaves" count={Math.round(320 * scale)} />
-      <Particles live={live} shared={shared} kind="fireflies" count={Math.round(260 * scale)} />
+      <Particles live={live} shared={shared} kind="fireflies" count={Math.round(260 * scale)} gather={gather} />
       {winter && <Particles live={live} shared={shared} kind="snow" count={Math.round(2600 * scale)} />}
     </>
   );
@@ -132,7 +141,7 @@ function Driver({
     const bobY = (Math.abs(Math.sin(ph)) - 0.6) * 0.07 * speed;
     const bobX = Math.sin(ph) * 0.035 * speed;
     const breathe = Math.sin(now * 0.6) * 0.018;
-    camera.position.set(PATH_JS(z) + bobX, 1.7 + bobY + breathe, z);
+    camera.position.set(PATH_JS(z) + bobX, 1.7 + bobY + breathe + BRIDGE.liftAt(z), z);
 
     sway.current.x += (pointer.current.x - sway.current.x) * (1 - Math.exp(-d * 1.6));
     sway.current.y += (pointer.current.y - sway.current.y) * (1 - Math.exp(-d * 1.6));
@@ -278,6 +287,13 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             vec3 dirt = uDirt * (0.8 + 0.28 * nf) * (0.92 + 0.16 * nm);
             dirt *= 1.0 - rut * 0.12;
             vec3 col = mix(moss, dirt, pathMask);
+            // the creek: dark wet mud and pebbles along its banks
+            float dc = abs(p.y - creekZ(p.x)) - creekHalf(p.x);
+            float bank = smoothstep(1.7 + (n - 0.5) * 1.2, 0.0, dc);
+            vec3 mud = uDirt * (0.55 + 0.2 * nf);
+            float pebble = smoothstep(0.62, 0.7, vnoise(p * 13.0)) * smoothstep(1.2, 0.2, dc);
+            mud = mix(mud, vec3(0.5, 0.49, 0.45) * (0.7 + 0.4 * nm), pebble * 0.8);
+            col = mix(col, mud, bank * 0.85);
 
             // light through the canopy
             float dap = smoothstep(0.56, 0.78, fbm(p * 0.16 + vec2(uTime * 0.012, uTime * 0.008)));
@@ -287,7 +303,7 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             // snow: a soft continuous blanket, thinner and trodden on the path
             float cover = smoothstep(0.44, 0.66, n * 0.6 + nm * 0.4 + 0.08);
             float trod = pathMask * (0.55 + 0.35 * smoothstep(0.3, 0.8, nf));
-            float snow = cover * (1.0 - trod);
+            float snow = cover * (1.0 - trod) * smoothstep(0.0, 1.4, dc);
             float sparkle = step(0.985, hash21(floor(p * 60.0))) * 0.6;
             vec3 snowCol = vec3(0.86, 0.9, 0.95) * (0.92 + 0.08 * nf);
             snowCol *= uAmbient * 0.85 + 0.38;
@@ -579,6 +595,7 @@ function Foliage({
         if (Math.abs(x - PATH_JS(z + 2)) < 1.5 + sz * 0.4) continue;
         if (inClearing(x, z, -1) && r() < 0.8) continue;
         if (nearDeer(x, z, 3.5 + sz)) continue;
+        if (inCreek(x, z, 1.6 + sz)) continue;
         off.push(x, 0, z, sz);
         dat.push(r(), r() < 0.72 ? 1 : 0, 1.25 + r() * 0.5, 1);
         i++;
@@ -704,6 +721,7 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
       const clear = inClearing(x, z, -3);
       if (clear && r() < (grass ? 0.5 : 0.85)) continue;
       if (!grass && nearDeer(x, z, 3.2)) continue;
+      if (inCreek(x, z, grass ? -0.3 : 1.1)) continue;
       const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;
@@ -805,6 +823,7 @@ function Mushrooms({ live, shared, count }: { live: LivePalette; shared: Shared;
         const s = 0.05 + r() * 0.11;
         const x = cx + (r() - 0.5) * 0.5;
         const zz = z + (r() - 0.5) * 0.5;
+        if (inCreek(x, zz, 0.4)) continue;
         q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.35, r() * 6, (r() - 0.5) * 0.35));
         m.compose(new THREE.Vector3(x, 0, zz), q, new THREE.Vector3(s, s * (0.9 + r() * 1.1), s));
         matrices.push(m.clone());
@@ -1069,11 +1088,13 @@ function Particles({
   shared,
   kind,
   count,
+  gather,
 }: {
   live: LivePalette;
   shared: Shared;
   kind: 'motes' | 'fireflies' | 'snow' | 'leaves';
   count: number;
+  gather?: React.MutableRefObject<{ x: number; y: number; on: number }>;
 }) {
   const tex = useMemo(() => makeDotTexture(), []);
   const geometry = useMemo(() => {
@@ -1105,11 +1126,11 @@ function Particles({
       transparent: true,
       depthWrite: false,
       blending: kind === 'snow' || kind === 'leaves' ? THREE.NormalBlending : THREE.AdditiveBlending,
-      uniforms: { ...shared, uTex: { value: tex }, uAmount: { value: 0 }, uPixel: { value: 1 }, uLeafAlt: { value: live.leafAlt } },
+      uniforms: { ...shared, uTex: { value: tex }, uAmount: { value: 0 }, uPixel: { value: 1 }, uLeafAlt: { value: live.leafAlt }, uGather: { value: new THREE.Vector3() }, uGatherAmt: { value: 0 } },
       vertexShader: /* glsl */ `
         ${common}
         attribute float aSeed;
-        uniform float uPixel;
+        uniform float uPixel; uniform vec3 uGather; uniform float uGatherAmt;
         varying float vSeed; varying float vFade; varying vec3 vWorld; varying float vRot;
         void main() {
           vec3 box = ${box};
@@ -1139,6 +1160,17 @@ function Particles({
           float z0 = camZ - box.z * 0.85;
           p.z = z0 + mod(p.z - z0 + box.z * 10.0 - camZ * 0.0, box.z);
           p.x += pathX(p.z);
+          ${
+            kind === 'fireflies'
+              ? `// in the clearing, half of them drift over to whatever the visitor is pointing at
+                 if (uGatherAmt > 0.001) {
+                   float pick = step(aSeed, 0.55);
+                   vec3 orbit = uGather + vec3(sin(t * 1.3 + aSeed * 40.0), cos(t * 1.1 + aSeed * 30.0) * 0.7, cos(t * 0.9 + aSeed * 20.0) * 0.6) * (0.3 + aSeed * 1.4);
+                   float k = smoothstep(aSeed * 0.9, aSeed * 0.9 + 0.35, uGatherAmt) * pick;
+                   p = mix(p, orbit, k);
+                 }`
+              : ''
+          }
           vWorld = p;
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float d = -mv.z;
@@ -1189,9 +1221,19 @@ function Particles({
     });
   }, [kind, tex]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { size, viewport } = useThree();
-  useFrame(() => {
+  const { size, viewport, camera } = useThree();
+  const gatherTmp = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, dt) => {
     mat.uniforms.uPixel.value = size.height * viewport.dpr * 1.1;
+    if (gather) {
+      const g = gather.current;
+      const u = mat.uniforms.uGatherAmt;
+      u.value += (g.on - u.value) * (1 - Math.exp(-Math.min(dt, 0.05) * (g.on ? 0.9 : 1.6)));
+      if (g.on) {
+        gatherTmp.set(g.x, g.y, 0.5).unproject(camera).sub(camera.position).normalize();
+        mat.uniforms.uGather.value.copy(camera.position).addScaledVector(gatherTmp, 4.5);
+      }
+    }
     mat.uniforms.uAmount.value =
       kind === 'snow' ? 1 : kind === 'fireflies' ? live.fireflies : kind === 'leaves' ? live.leaves * (shared.uWinter.value > 0.5 ? 0.6 : 1) : live.motes;
   });

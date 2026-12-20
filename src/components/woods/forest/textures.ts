@@ -258,100 +258,248 @@ export function makeGrassTexture(size = 256) {
 }
 
 /** Four drifts of wildflowers side by side: ox-eye daisies, lupines, wild roses, bluebells. */
+/** Number of wildflower kinds painted into the flower atlas (4 columns x 3 rows). */
+export const FLOWER_KINDS = 12;
+
 export function makeFlowerTexture(size = 256) {
   const c = document.createElement('canvas');
   c.width = size * 4;
-  c.height = size;
+  c.height = size * 3;
   const g = c.getContext('2d')!;
   const r = rng(303);
-  const stem = (x0: number, x1: number, y1: number, w = 2) => {
+  const S = size;
+  const ell = (x: number, y: number, rx: number, ry: number, rot: number, col: string) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    g.fill();
+  };
+  const stem = (x0: number, x1: number, y1: number, w = 2, leaves = 2, leafCol = '#5a7a3a') => {
     g.strokeStyle = '#4c6b33';
     g.lineWidth = w;
     g.beginPath();
-    g.moveTo(x0, size);
-    g.quadraticCurveTo((x0 + x1) / 2 + (r() - 0.5) * 10, (size + y1) / 2, x1, y1);
+    g.moveTo(x0, S);
+    g.quadraticCurveTo((x0 + x1) / 2 + (r() - 0.5) * 10, (S + y1) / 2, x1, y1);
     g.stroke();
-    // a leaf or two on the way up
-    for (let k = 0; k < 2; k++) {
-      const t = 0.3 + r() * 0.35;
+    for (let k = 0; k < leaves; k++) {
+      const t = 0.25 + r() * 0.4;
       const lx = x0 + (x1 - x0) * t,
-        ly = size + (y1 - size) * t;
+        ly = S + (y1 - S) * t;
       const dir = r() < 0.5 ? -1 : 1;
-      g.fillStyle = '#5a7a3a';
-      g.beginPath();
-      g.ellipse(lx + dir * 7, ly, 9, 3, dir * -0.6, 0, Math.PI * 2);
-      g.fill();
+      ell(lx + dir * 7, ly, 9, 3, dir * -0.6, leafCol);
     }
   };
-  for (let cell = 0; cell < 4; cell++) {
-    const ox = cell * size;
-    g.save();
-    g.beginPath();
-    g.rect(ox + 2, 0, size - 4, size);
-    g.clip();
-    const n = cell === 1 ? 5 : 7;
-    for (let i = 0; i < n; i++) {
-      const x0 = ox + size * (0.22 + r() * 0.56);
-      const x1 = x0 + (r() - 0.5) * size * 0.3;
-      const y1 = size * (0.12 + r() * 0.4);
-      stem(x0, x1, y1 + (cell === 1 ? size * 0.25 : 0), cell === 1 ? 3 : 2);
-      if (cell === 0) {
-        // ox-eye daisy
-        for (let pI = 0; pI < 14; pI++) {
-          const a = (pI / 14) * Math.PI * 2;
-          g.fillStyle = pI % 2 ? '#f6f3ea' : '#ebe7dc';
-          g.beginPath();
-          g.ellipse(x1 + Math.cos(a) * 9, y1 + Math.sin(a) * 6, 8, 2.6, a, 0, Math.PI * 2);
-          g.fill();
-        }
-        g.fillStyle = '#e8b630';
-        g.beginPath();
-        g.arc(x1, y1, 4.5, 0, Math.PI * 2);
-        g.fill();
-      } else if (cell === 1) {
-        // lupine spike: stacked florets, paler toward the tip
-        const top = y1;
-        for (let k = 0; k < 16; k++) {
-          const t = k / 15;
-          const yy = top + size * 0.25 - t * size * 0.3 + size * 0.05;
-          const wv = 9 * (1 - t * 0.7);
-          const col = t < 0.5 ? '#7b5bc4' : t < 0.8 ? '#9b7ed6' : '#c3b0ea';
+  // a spike of florets: lupine, foxglove, fireweed, lavender
+  const spike = (x: number, top: number, len: number, w0: number, cols: string[], bell = false) => {
+    for (let k = 0; k < 18; k++) {
+      const t = k / 17;
+      const yy = top + len - t * len;
+      const wv = w0 * (1 - t * 0.65);
+      const col = cols[Math.min(cols.length - 1, Math.floor(t * cols.length))];
+      for (const sd of [-1, 1]) {
+        if (bell) {
+          // foxglove: a drooping tube, open mouth down and out, speckled throat
+          const bx = x + sd * wv * 0.5;
           g.fillStyle = col;
-          for (const sd of [-1, 1]) {
-            g.beginPath();
-            g.ellipse(x1 + sd * wv * 0.55, yy, wv * 0.55, 3.6, sd * 0.4, 0, Math.PI * 2);
-            g.fill();
-          }
-        }
-      } else if (cell === 2) {
-        // wild rose: five soft pink petals around a gold heart
-        for (let pI = 0; pI < 5; pI++) {
-          const a = (pI / 5) * Math.PI * 2 + r();
-          g.fillStyle = pI % 2 ? '#e58aa2' : '#d76f8c';
           g.beginPath();
-          g.ellipse(x1 + Math.cos(a) * 7, y1 + Math.sin(a) * 6, 7.5, 6, a, 0, Math.PI * 2);
+          g.ellipse(bx, yy, wv * 0.55, 5, sd * 0.5, 0, Math.PI * 2);
           g.fill();
-        }
-        g.fillStyle = '#f0c75a';
-        g.beginPath();
-        g.arc(x1, y1, 3.2, 0, Math.PI * 2);
-        g.fill();
-      } else {
-        // bluebells nodding along an arched stem
-        for (let k = 0; k < 5; k++) {
-          const bx = x1 + k * 5 * (x1 > x0 ? 1 : -1);
-          const by = y1 + k * 7;
-          g.fillStyle = k % 2 ? '#5f86e0' : '#7aa0f0';
-          g.beginPath();
-          g.moveTo(bx - 5, by);
-          g.quadraticCurveTo(bx, by - 9, bx + 5, by);
-          g.lineTo(bx + 6, by + 8);
-          g.quadraticCurveTo(bx, by + 5, bx - 6, by + 8);
-          g.closePath();
-          g.fill();
+          if (k < 12) ell(bx + sd * wv * 0.25, yy + 2, 1.4, 1.2, 0, '#7a2f55');
+        } else {
+          ell(x + sd * wv * 0.55, yy, wv * 0.55, 3.4, sd * 0.4, col);
         }
       }
     }
+  };
+  const draw: ((x0: number) => void)[] = [
+    // 0 ox-eye daisy
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.14 + r() * 0.4);
+      stem(x0, x1, y1);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        ell(x1 + Math.cos(a) * 9, y1 + Math.sin(a) * 6, 8, 2.6, a, i % 2 ? '#f6f3ea' : '#e9e5da');
+      }
+      ell(x1, y1, 4.5, 4.2, 0, '#e8b630');
+    },
+    // 1 lupine
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.2, y1 = S * (0.38 + r() * 0.3);
+      stem(x0, x1, y1, 3);
+      spike(x1, y1 - S * 0.32, S * 0.32, 18, ['#6a4cb5', '#7b5bc4', '#9b7ed6', '#c3b0ea']);
+    },
+    // 2 wild rose
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.2 + r() * 0.4);
+      stem(x0, x1, y1, 2, 3, '#4f6f35');
+      const rot = r();
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + rot;
+        ell(x1 + Math.cos(a) * 7, y1 + Math.sin(a) * 6, 7.5, 6, a, i % 2 ? '#e58aa2' : '#d76f8c');
+        ell(x1 + Math.cos(a) * 4, y1 + Math.sin(a) * 3.5, 3.5, 3, a, '#f4c9d4');
+      }
+      ell(x1, y1, 3.2, 3.2, 0, '#f0c75a');
+    },
+    // 3 bluebells
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.2 + r() * 0.4);
+      stem(x0, x1, y1, 2, 1);
+      for (let k = 0; k < 5; k++) {
+        const bx = x1 + k * 5 * (x1 > x0 ? 1 : -1);
+        const by = y1 + k * 7;
+        g.fillStyle = k % 2 ? '#5f86e0' : '#7aa0f0';
+        g.beginPath();
+        g.moveTo(bx - 5, by);
+        g.quadraticCurveTo(bx, by - 9, bx + 5, by);
+        g.lineTo(bx + 6, by + 8);
+        g.quadraticCurveTo(bx, by + 5, bx - 6, by + 8);
+        g.closePath();
+        g.fill();
+      }
+    },
+    // 4 foxglove: tall, one-sided spikes of speckled bells
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.12, y1 = S * (0.5 + r() * 0.2);
+      stem(x0, x1, y1, 3.5, 3, '#56743a');
+      // separate hanging bells, biggest at the bottom, green buds at the tip
+      const top = y1 - S * 0.48;
+      g.strokeStyle = '#4c6b33';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x1 + 2, top);
+      g.stroke();
+      for (let k = 0; k < 11; k++) {
+        const t = k / 10; // 0 bottom .. 1 tip
+        const yy = y1 - t * (y1 - top);
+        const sd = k % 2 ? 1 : -1;
+        const sc = 1 - t * 0.6;
+        if (t > 0.75) {
+          ell(x1 + sd * 3, yy, 3 * sc + 1, 4 * sc + 1, 0, '#6d8a45');
+          continue;
+        }
+        const bx = x1 + sd * 7 * sc;
+        g.save();
+        g.translate(bx, yy);
+        g.rotate(sd * 0.55);
+        const grd = g.createLinearGradient(0, -8 * sc, 0, 10 * sc);
+        grd.addColorStop(0, '#c4508a');
+        grd.addColorStop(1, '#e48ab6');
+        g.fillStyle = grd;
+        g.beginPath();
+        g.moveTo(-3.5 * sc, -8 * sc);
+        g.quadraticCurveTo(0, -10 * sc, 3.5 * sc, -8 * sc);
+        g.lineTo(6 * sc, 9 * sc);
+        g.quadraticCurveTo(0, 12 * sc, -6 * sc, 9 * sc);
+        g.closePath();
+        g.fill();
+        // the speckled throat
+        g.fillStyle = '#f4d4e4';
+        g.beginPath();
+        g.ellipse(0, 8.5 * sc, 4.2 * sc, 2 * sc, 0, 0, Math.PI * 2);
+        g.fill();
+        for (let d = 0; d < 3; d++) ell((d - 1) * 1.6 * sc, 7.5 * sc, 0.8, 0.8, 0, '#7a2f55');
+        g.restore();
+      }
+    },
+    // 5 yarrow: flat white umbels
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.2 + r() * 0.35);
+      stem(x0, x1, y1, 2, 3, '#647e44');
+      for (let k = 0; k < 26; k++) {
+        const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 15;
+        ell(x1 + Math.cos(a) * d, y1 + Math.sin(a) * d * 0.45, 3, 2.4, 0, k % 3 ? '#f3efe4' : '#e6dfd0');
+      }
+      for (let k = 0; k < 8; k++) ell(x1 + (r() - 0.5) * 22, y1 + (r() - 0.5) * 6, 1, 1, 0, '#d8c48a');
+    },
+    // 6 fireweed: magenta spikes, buds at the tip
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.14, y1 = S * (0.45 + r() * 0.25);
+      stem(x0, x1, y1, 3, 4, '#4d6c35');
+      spike(x1, y1 - S * 0.38, S * 0.38, 20, ['#c0307c', '#d03f8a', '#dc5ea0', '#8e3a5c']);
+    },
+    // 7 calendula: glowing orange suns
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.2 + r() * 0.4);
+      stem(x0, x1, y1, 2.5, 2);
+      for (let ring = 0; ring < 2; ring++)
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2 + ring * 0.22;
+          const d = ring ? 6 : 9;
+          ell(x1 + Math.cos(a) * d, y1 + Math.sin(a) * d * 0.7, ring ? 5 : 7.5, 2.6, a, ring ? '#f7b234' : '#ee8a1e');
+        }
+      ell(x1, y1, 4, 3.5, 0, '#8f4a17');
+    },
+    // 8 echinacea: drooping pink rays under a copper cone
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.15 + r() * 0.35);
+      stem(x0, x1, y1, 2.5, 2);
+      for (let i = 0; i < 12; i++) {
+        const a = Math.PI * 0.05 + (i / 11) * Math.PI * 0.9;
+        const dx = Math.cos(a) * 12, dy = 4 + Math.sin(a) * 7;
+        g.strokeStyle = i % 2 ? '#d6719f' : '#c45488';
+        g.lineWidth = 4;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(x1, y1 + 2);
+        g.quadraticCurveTo(x1 + dx * 0.8, y1 + 1, x1 + dx, y1 + dy + 4);
+        g.stroke();
+      }
+      ell(x1, y1 - 1, 6, 6.5, 0, '#8b4a1c');
+      ell(x1 - 1.5, y1 - 3, 2.5, 2.5, 0, '#c07a2c');
+    },
+    // 9 lavender: slim grey-green stems, violet whorls
+    (x0) => {
+      for (let k = 0; k < 3; k++) {
+        const x1 = x0 + (k - 1) * 8 + (r() - 0.5) * 10, y1 = S * (0.3 + r() * 0.3);
+        g.strokeStyle = '#7d8f68';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(x0 + (k - 1) * 3, S);
+        g.lineTo(x1, y1);
+        g.stroke();
+        for (let w = 0; w < 7; w++) {
+          const yy = y1 + w * 5;
+          ell(x1 - 2, yy, 2.6, 2.2, 0, w % 2 ? '#8d6cc9' : '#7656b8');
+          ell(x1 + 2, yy + 1.5, 2.6, 2.2, 0, '#9e80d6');
+        }
+      }
+    },
+    // 10 red clover: pink pom-poms on low leafy stems
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.5 + r() * 0.3);
+      stem(x0, x1, y1, 2, 0);
+      for (const [dx, dy] of [[-8, 10], [7, 14]] as const)
+        for (let l = 0; l < 3; l++) ell(x1 + dx + Math.cos(l * 2.1) * 4, y1 + dy + Math.sin(l * 2.1) * 4, 4.5, 3.5, l * 2.1, '#5d7d3c');
+      for (let k = 0; k < 22; k++) {
+        const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 8;
+        ell(x1 + Math.cos(a) * d, y1 - 6 + Math.sin(a) * d, 2.6, 3.6, a, k % 3 ? '#c95a86' : '#e091b2');
+      }
+    },
+    // 11 forget-me-not: drifts of tiny sky-blue stars
+    (x0) => {
+      const x1 = x0 + (r() - 0.5) * S * 0.3, y1 = S * (0.55 + r() * 0.25);
+      stem(x0, x1, y1, 1.6, 2);
+      for (let k = 0; k < 9; k++) {
+        const fx = x1 + (r() - 0.5) * 24, fy = y1 + (r() - 0.5) * 14;
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2;
+          ell(fx + Math.cos(a) * 2.6, fy + Math.sin(a) * 2.6, 2.4, 2.4, 0, '#7fb2ec');
+        }
+        ell(fx, fy, 1.3, 1.3, 0, '#f5d34c');
+      }
+    },
+  ];
+  for (let kind = 0; kind < FLOWER_KINDS; kind++) {
+    const ox = (kind % 4) * S;
+    const oy = Math.floor(kind / 4) * S;
+    g.save();
+    g.translate(ox, oy);
+    g.beginPath();
+    g.rect(2, 2, S - 4, S - 4);
+    g.clip();
+    const n = [7, 5, 7, 7, 3, 6, 5, 6, 6, 3, 6, 6][kind];
+    for (let i = 0; i < n; i++) draw[kind](S * (0.22 + r() * 0.56));
     g.restore();
   }
   const tex = new THREE.CanvasTexture(c);
