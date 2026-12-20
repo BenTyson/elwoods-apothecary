@@ -8,7 +8,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import type { LivePalette } from './palettes';
-import { CLEARING, depthAt, inCreek, type Shared } from './layout';
+import { CLEARING, depthAt, inCreek, inFoxRun, type Shared } from './layout';
 import { rng } from './textures';
 
 /** Species: petals, petal length/width, open pitch, root and tip colours, heart. */
@@ -65,7 +65,7 @@ function layoutFlowers(count: number): Flower[] {
       const x = cx + (r() - 0.5) * 0.9;
       const z = cz + (r() - 0.5) * 0.9;
       if (Math.abs(x - PATH_JS(z)) < 0.72) continue;
-      if (inCreek(x, z, 0.35)) continue;
+      if (inCreek(x, z, 0.35) || inFoxRun(x, z, 0.1)) continue;
       const deep = depthAt(z);
       out.push({
         x,
@@ -339,19 +339,31 @@ export function Webs({ shared, count }: { shared: Shared; count: number }) {
     const r = rng(6161);
     const g = new THREE.PlaneGeometry(2, 2);
     const data: number[] = [];
+    const vary: number[] = [];
     let guard = 0;
-    while (data.length / 4 < count && guard++ < count * 40) {
-      const z = 4 - r() * 165;
-      if (inCreek(PATH_JS(z), z, 3)) continue;
-      const side = r() < 0.5 ? -1 : 1;
-      const x = PATH_JS(z) + side * (1.15 + r() * 1.3);
-      data.push(x, z, 0.32 + r() * 0.26, r());
+    // spaced out along the walk, so each one is a small find rather than a pattern
+    const slots = Array.from({ length: count }, (_, i) => 2 - ((i + 0.2 + r() * 0.6) / count) * 160);
+    for (const z0 of slots) {
+      let placed = false;
+      while (!placed && guard++ < 400) {
+        const z = z0 + (r() - 0.5) * 6;
+        if (inCreek(PATH_JS(z), z, 3)) continue;
+        const side = r() < 0.5 ? -1 : 1;
+        const high = r() < 0.3;
+        const x = PATH_JS(z) + side * (high ? 1.8 + r() * 1.5 : 1.1 + r() * 1.2);
+        const size = high ? 0.45 + r() * 0.35 : 0.22 + r() * 0.3;
+        data.push(x, z, size, r());
+        // aspect, roll, torn sector (start, or -1), height
+        vary.push(0.72 + r() * 0.6, (r() - 0.5) * 0.9, r() < 0.55 ? r() * 6.28 : -1, high ? 2.0 + r() * 1.2 : 0.55 + r() * 0.9);
+        placed = true;
+      }
     }
     const ig = new THREE.InstancedBufferGeometry();
     ig.index = g.index;
     ig.attributes.position = g.attributes.position;
     ig.attributes.uv = g.attributes.uv;
     ig.setAttribute('aW', new THREE.InstancedBufferAttribute(new Float32Array(data), 4));
+    ig.setAttribute('aV', new THREE.InstancedBufferAttribute(new Float32Array(vary), 4));
     ig.instanceCount = data.length / 4;
     return ig;
   }, [count]);
@@ -366,53 +378,66 @@ export function Webs({ shared, count }: { shared: Shared; count: number }) {
         uniforms: { ...shared },
         vertexShader: /* glsl */ `
           ${common}
-          attribute vec4 aW;
-          varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
+          attribute vec4 aW; attribute vec4 aV;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying vec4 vV;
           void main() {
             vSeed = aW.w;
+            vV = aV;
             // facing back up the trail, turned a little, trembling in the breeze
-            float yaw = (aW.w - 0.5) * 0.9;
-            vec2 wd = windAt(aW.xy, aW.w * 6.28) * 0.04;
+            float yaw = (aW.w - 0.5) * 1.1;
+            vec2 wd = windAt(aW.xy, aW.w * 6.28) * 0.05;
             vec3 right = vec3(cos(yaw), 0.0, -sin(yaw));
-            vec3 p = right * position.x * aW.z + vec3(0.0, position.y * aW.z, 0.0);
+            vec3 p = right * position.x * aW.z * aV.x + vec3(0.0, position.y * aW.z, 0.0);
             p.z += (wd.x + wd.y) * (1.0 - abs(position.x)) * (1.0 - abs(position.y));
-            vec3 w = vec3(aW.x, 0.7 + aW.w * 0.8, aW.y) + p;
+            vec3 w = vec3(aW.x, aV.w, aW.y) + p;
             vUv = position.xy;
             vWorld = w;
             gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
           }`,
         fragmentShader: /* glsl */ `
           ${common}
-          varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying vec4 vV;
           void main() {
-            vec2 q = vUv;
+            // each web is its own: tilted, off-centre hub, its own frame and spacing
+            float cr = cos(vV.y), sr = sin(vV.y);
+            vec2 q = mat2(cr, -sr, sr, cr) * vUv;
+            q += vec2(sin(vSeed * 31.0), cos(vSeed * 17.0)) * 0.12;
             float a = atan(q.y, q.x);
             float r = length(q);
-            // an irregular outer frame
-            float edge = 0.82 + 0.12 * sin(a * 3.0 + vSeed * 20.0) + 0.05 * sin(a * 7.0 + vSeed * 9.0);
-            if (r > edge) discard;
-            float N = 15.0 + floor(vSeed * 6.0);
+            float sides = 3.0 + floor(fract(vSeed * 7.7) * 4.0);
+            float edge = 0.74 + 0.16 * cos(a * sides + vSeed * 20.0) + 0.06 * sin(a * 7.0 + vSeed * 9.0);
+            if (r > edge + 0.02) discard;
+            float N = 12.0 + floor(fract(vSeed * 3.3) * 16.0);
             float ang = a / 6.28318 * N + vSeed * 3.0;
             float spokeD = abs(fract(ang) - 0.5) / N * 6.28318 * r;
-            float sp = 0.095 + vSeed * 0.025;
-            // the capture spiral, sagging a little between spokes
-            float sag = (1.0 - abs(fract(ang) - 0.5) * 2.0) * 0.012;
+            float sp = 0.06 + fract(vSeed * 5.1) * 0.06;
+            float sag = (1.0 - abs(fract(ang) - 0.5) * 2.0) * (0.006 + fract(vSeed * 2.3) * 0.02);
             float s = (r + sag) / sp - a / 6.28318;
             float spiralD = abs(fract(s) - 0.5) * sp;
             float px = fwidth(r) * 1.1;
             float spoke = smoothstep(px, 0.0, spokeD);
-            float spiral = smoothstep(px, 0.0, spiralD) * step(0.1, r) * smoothstep(edge, edge - 0.08, r);
-            float hub = smoothstep(0.06, 0.0, r) * 0.6;
-            float threads = max(max(spoke, spiral), hub);
-            // dew beads strung along the spiral
+            float spiral = smoothstep(px, 0.0, spiralD) * step(0.09, r) * smoothstep(edge, edge - 0.06, r);
+            // some are torn: a sector with only a few loose threads left
+            if (vV.z >= 0.0) {
+              float da = abs(mod(a - vV.z + 3.14159, 6.28318) - 3.14159);
+              float torn = smoothstep(0.75, 0.55, da);
+              spiral *= 1.0 - torn * step(0.25, hash21(vec2(floor(s), 3.0)));
+              spoke *= 1.0 - torn * step(0.4, r) * 0.85;
+            }
+            // the frame threads that hold it to the twigs
+            float frameD = abs(r - edge);
+            float frame = smoothstep(px * 1.4, 0.0, frameD) * 0.8;
+            float hub = smoothstep(0.05, 0.0, r) * 0.5;
+            float threads = max(max(max(spoke, spiral), hub), frame);
+            // dew beads strung along the spiral, fewer on some webs than others
             vec2 cell = vec2(floor(s), floor(ang * 3.0));
-            float bead = step(0.72, hash21(cell + vSeed * 13.0)) * spiral * smoothstep(0.35, 0.0, abs(fract(ang * 3.0) - 0.5));
+            float beadRate = 0.6 + fract(vSeed * 9.1) * 0.3;
+            float bead = step(beadRate, hash21(cell + vSeed * 13.0)) * spiral * smoothstep(0.35, 0.0, abs(fract(ang * 3.0) - 0.5));
             vec3 V = normalize(vWorld - cameraPosition);
             float back = pow(max(dot(V, uSunDir), 0.0), 3.0);
-            float glint = 0.25 + back * 2.2;
-            vec3 col = (uSunColor * 0.7 + uAmbient * 0.8) * (threads * 0.14 + bead * 1.1) * glint;
-            // deep in the night the dew holds a little of the foxfire
-            col += vec3(0.35, 0.95, 0.9) * (threads * 0.12 + bead * 0.9) * uMagic;
+            float glint = 0.22 + back * 2.0;
+            vec3 col = (uSunColor * 0.7 + uAmbient * 0.8) * (threads * 0.13 + bead * 1.0) * glint;
+            col += vec3(0.35, 0.95, 0.9) * (threads * 0.1 + bead * 0.8) * uMagic;
             float dist = length(vWorld - cameraPosition);
             col *= smoothstep(16.0, 4.0, dist);
             gl_FragColor = vec4(col, 1.0);

@@ -1,8 +1,7 @@
 'use client';
 
-// The end of the trail: four arched portals that grow out of the clearing. Vines climb
-// and close over each arch, leaves unfurl along them, and each holds a small living
-// emblem. Hovering one tilts it toward you and calls the fireflies over.
+// The end of the trail: four arched portals that grow out of the clearing. A fine line
+// of light climbs and closes over each arch, and each holds a small living emblem. Hovering one tilts it toward you and calls the fireflies over.
 import Link from 'next/link';
 import { useRef, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
 import { places, type Place } from '@/data/shop/places';
@@ -10,18 +9,6 @@ import { ArrowIcon } from './hud/icons';
 
 export type Gather = { x: number; y: number; on: number };
 
-// leaves along each arch: position (left/top) and the way each one points
-const LEAVES: { style: CSSProperties; rot: number }[] = [
-  { style: { left: 0, top: '84%' }, rot: -150 },
-  { style: { left: 0, top: '66%' }, rot: -140 },
-  { style: { left: 0, top: 'calc(50cqw + 8%)' }, rot: -130 },
-  { style: { left: '14.6%', top: '14.6cqw' }, rot: -115 },
-  { style: { left: '50%', top: 0 }, rot: -90 },
-  { style: { left: '85.4%', top: '14.6cqw' }, rot: -65 },
-  { style: { left: '100%', top: 'calc(50cqw + 14%)' }, rot: -50 },
-  { style: { left: '100%', top: '58%' }, rot: -40 },
-  { style: { left: '100%', top: '78%' }, rot: -30 },
-];
 
 export function Clearing({ on, gather }: { on: boolean; gather: React.MutableRefObject<Gather> }) {
   return (
@@ -91,15 +78,9 @@ function Portal({ place, index, on, gather }: { place: Place; index: number; on:
       <svg className="vine-arch" viewBox="0 0 200 100" aria-hidden>
         <path d="M1 100 A99 99 0 0 1 100 1" pathLength={1} />
         <path d="M199 100 A99 99 0 0 0 100 1" pathLength={1} />
+        {/* a bead of light that runs over the arch on hover */}
+        <path className="glint-run" d="M1 100 A99 99 0 0 1 199 100" pathLength={1} />
       </svg>
-      {LEAVES.map((l, k) => (
-        <span key={k} className="vine-leaf" style={{ ...l.style, '--k': k, '--rot': `${l.rot}deg` } as CSSProperties} aria-hidden>
-          <svg viewBox="0 0 20 12">
-            <path d="M1 6C5 0 14 0 19 6 14 12 5 12 1 6z" />
-            <path d="M2 6h15" className="vein" />
-          </svg>
-        </span>
-      ))}
     </Link>
   );
 }

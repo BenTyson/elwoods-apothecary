@@ -6,7 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import type { LivePalette } from './palettes';
-import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, trunkLayout, type Shared } from './layout';
+import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, inFoxRun, trunkLayout, type Shared } from './layout';
 export { nearDeer } from './layout';
 import { FLOWER_KINDS, makeDeerTexture, makeFlowerTexture, rng } from './textures';
 
@@ -275,7 +275,7 @@ export function Stones({ live, shared, count }: { live: LivePalette; shared: Sha
       const off = 1.6 + s * 1.1 + Math.pow(r(), 1.4) * 30;
       const x = PATH_JS(z) + side * off;
       if (inClearing(x, z, 1) && r() < 0.7) continue;
-      if (inCreek(x, z, s * 1.3 + 0.3)) continue;
+      if (inCreek(x, z, s * 1.3 + 0.3) || inFoxRun(x, z, s * 1.3)) continue;
       e.set((r() - 0.5) * 0.4, r() * 6.28, (r() - 0.5) * 0.4);
       q.setFromEuler(e);
       m.compose(new THREE.Vector3(x, s * 0.12, z), q, new THREE.Vector3(s * (1 + r() * 0.6), s * (0.5 + r() * 0.4), s * (1 + r() * 0.5)));
@@ -291,7 +291,7 @@ export function Stones({ live, shared, count }: { live: LivePalette; shared: Sha
       const off = 2.6 + len * 0.5 + Math.pow(r(), 1.3) * 26;
       const x = PATH_JS(z) + side * off;
       if (inClearing(x, z, 3)) continue;
-      if (inCreek(x, z, len * 0.55 + 1)) continue;
+      if (inCreek(x, z, len * 0.55 + 1) || inFoxRun(x, z, len * 0.55)) continue;
       // lie mostly along the trail so they never block it
       const yaw = (r() - 0.5) * 1.2 + (r() < 0.5 ? 0 : Math.PI / 2) * (off > 9 ? 1 : 0);
       e.set(0, yaw, (r() - 0.5) * 0.08);

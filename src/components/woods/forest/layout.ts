@@ -28,6 +28,14 @@ export function inCreek(x: number, z: number, pad = 0) {
   return Math.abs(z - CREEK_JS(x)) < CREEK_HALF_JS(x) + pad;
 }
 
+/** Where the fox trots across the trail; the undergrowth leaves it a low run. */
+export const FOX_RUN = { z: -74, half: 10 };
+export function inFoxRun(x: number, z: number, pad = 0) {
+  // the run itself, plus a low sightline back toward the walker
+  const dz = z - FOX_RUN.z;
+  return dz > -0.9 - pad && dz < 4.5 + pad && Math.abs(x - PATH_JS(z)) < FOX_RUN.half + 1.5 - Math.max(0, dz) * 0.6;
+}
+
 export const DEER_SPOTS = [
   { z: -100, side: 1, off: 5.5 },
   { z: -134, side: -1, off: 7.5 },
@@ -103,6 +111,7 @@ export function trunkLayout(count: number): TrunkSpot[] {
     if (inClearing(x, z, 2)) continue;
     if (nearDeer(x, z, 4.5 + radius * 3)) continue;
     if (inCreek(x, z, 1.2 + radius * 2)) continue;
+    if (inFoxRun(x, z, 0.4 + radius * 2)) continue;
     const height = species === 1 ? 20 + r() * 12 : species === 2 ? 28 + r() * 18 : 40 + r() * 20;
     out.push({ x, z, radius, height, seed: r(), off, species });
   }

@@ -8,8 +8,9 @@ import { palettes, toLive, lerpLiveArc, type LivePalette } from './palettes';
 import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
 import { Butterflies, Deer, Flowers, Pines, Stones, nearDeer } from './flora';
 import { Blooms, Webs } from './bloom';
+import { Bird, Fox } from './fauna';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
-import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
 
 export interface ForestProps {
@@ -62,9 +63,11 @@ function Forest({ progress, gather, winter, quality = 'high' }: ForestProps) {
       <Creek live={live} shared={shared} />
       <CreekStones live={live} shared={shared} />
       <Bridge live={live} shared={shared} />
-      <Webs shared={shared} count={Math.round(26 * scale)} />
+      <Webs shared={shared} count={quality === 'low' ? 6 : 9} />
       <Stones live={live} shared={shared} count={Math.round(240 * scale)} />
       <Deer live={live} shared={shared} />
+      <Fox live={live} shared={shared} />
+      <Bird live={live} shared={shared} />
       <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
       <Mist live={live} shared={shared} />
@@ -286,6 +289,34 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             moss = mix(moss, uDirt * 1.05, smoothstep(0.62, 0.85, nf) * 0.4); // leaf litter
             vec3 dirt = uDirt * (0.8 + 0.28 * nf) * (0.92 + 0.16 * nm);
             dirt *= 1.0 - rut * 0.12;
+            // the trail up close: pebbles, fallen leaves, and roots that cross it
+            {
+              vec2 pc = p * 3.6;
+              vec2 cid = floor(pc);
+              float ph = hash21(cid);
+              vec2 pf = fract(pc) - 0.5 - (vec2(hash21(cid + 2.1), hash21(cid + 5.3)) - 0.5) * 0.5;
+              float peb = smoothstep(0.2, 0.13, length(pf * vec2(1.0, 1.35))) * step(0.8, ph);
+              dirt = mix(dirt, vec3(0.42, 0.39, 0.34) * (0.7 + 0.3 * ph) * (0.8 + 0.45 * smoothstep(0.1, -0.12, pf.y + pf.x * 0.4)), peb * 0.85);
+              dirt *= 1.0 - smoothstep(0.24, 0.16, length(pf + vec2(0.04, 0.05))) * step(0.8, ph) * (1.0 - peb) * 0.35;
+              vec2 lc = p * 2.3 + 9.0;
+              vec2 lid = floor(lc);
+              float lh = hash21(lid);
+              float la = lh * 6.28;
+              vec2 lf = fract(lc) - 0.5;
+              lf = mat2(cos(la), -sin(la), sin(la), cos(la)) * lf;
+              float leafy = smoothstep(0.22, 0.17, length(lf * vec2(1.0, 2.2))) * step(0.66, lh) * (0.45 + 0.55 * smoothstep(0.2, 1.1, dPath));
+              vec3 leafCol = mix(vec3(0.55, 0.36, 0.17), vec3(0.72, 0.52, 0.22), hash21(lid + 7.0)) * (uAmbient * 0.6 + 0.55);
+              dirt = mix(dirt, leafCol * (0.8 + 0.3 * nf), leafy * 0.8);
+              float rk = floor(p.y / 5.5);
+              float rh = hash21(vec2(rk, 17.0));
+              float rz = (rk + 0.5) * 5.5 + (rh - 0.5) * 2.0 + sin(p.x * 1.1 + rh * 12.0) * 0.4 + sin(p.x * 3.1 + rh * 5.0) * 0.08;
+              float rw = 0.06 + 0.08 * rh * smoothstep(2.4, 0.0, abs(p.x - pathX(p.y) + (rh - 0.5) * 3.0));
+              float dr = p.y - rz;
+              float root = smoothstep(rw, rw * 0.35, abs(dr)) * step(0.45, rh);
+              vec3 rootCol = vec3(0.32, 0.23, 0.16) * (0.55 + 0.9 * smoothstep(-rw, rw, -dr));
+              dirt = mix(dirt, rootCol, root);
+              dirt *= 1.0 - smoothstep(rw * 2.2, rw, abs(dr - rw * 0.8)) * step(0.45, rh) * (1.0 - root) * 0.4;
+            }
             vec3 col = mix(moss, dirt, pathMask);
             // the creek: dark wet mud and pebbles along its banks
             float dc = abs(p.y - creekZ(p.x)) - creekHalf(p.x);
@@ -596,6 +627,7 @@ function Foliage({
         if (inClearing(x, z, -1) && r() < 0.8) continue;
         if (nearDeer(x, z, 3.5 + sz)) continue;
         if (inCreek(x, z, 1.6 + sz)) continue;
+        if (inFoxRun(x, z, 0.6 + sz * 0.8)) continue;
         off.push(x, 0, z, sz);
         dat.push(r(), r() < 0.72 ? 1 : 0, 1.25 + r() * 0.5, 1);
         i++;
@@ -722,6 +754,7 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
       if (clear && r() < (grass ? 0.5 : 0.85)) continue;
       if (!grass && nearDeer(x, z, 3.2)) continue;
       if (inCreek(x, z, grass ? -0.3 : 1.1)) continue;
+      if (!grass && inFoxRun(x, z, 0.5)) continue;
       const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;
@@ -823,7 +856,7 @@ function Mushrooms({ live, shared, count }: { live: LivePalette; shared: Shared;
         const s = 0.05 + r() * 0.11;
         const x = cx + (r() - 0.5) * 0.5;
         const zz = z + (r() - 0.5) * 0.5;
-        if (inCreek(x, zz, 0.4)) continue;
+        if (inCreek(x, zz, 0.4) || inFoxRun(x, zz, 0.2)) continue;
         q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.35, r() * 6, (r() - 0.5) * 0.35));
         m.compose(new THREE.Vector3(x, 0, zz), q, new THREE.Vector3(s, s * (0.9 + r() * 1.1), s));
         matrices.push(m.clone());
@@ -1164,9 +1197,9 @@ function Particles({
             kind === 'fireflies'
               ? `// in the clearing, half of them drift over to whatever the visitor is pointing at
                  if (uGatherAmt > 0.001) {
-                   float pick = step(aSeed, 0.55);
+                   float pick = step(aSeed, 0.22);
                    vec3 orbit = uGather + vec3(sin(t * 1.3 + aSeed * 40.0), cos(t * 1.1 + aSeed * 30.0) * 0.7, cos(t * 0.9 + aSeed * 20.0) * 0.6) * (0.3 + aSeed * 1.4);
-                   float k = smoothstep(aSeed * 0.9, aSeed * 0.9 + 0.35, uGatherAmt) * pick;
+                   float k = smoothstep(aSeed * 2.0, aSeed * 2.0 + 0.4, uGatherAmt) * pick;
                    p = mix(p, orbit, k);
                  }`
               : ''
@@ -1180,7 +1213,7 @@ function Particles({
           float size = ${
             kind === 'snow' ? '0.06 + aSeed * 0.05' : kind === 'fireflies' ? '0.22 + aSeed * 0.12' : kind === 'leaves' ? '0.1 + aSeed * 0.07' : '0.03 + aSeed * 0.03'
           };
-          gl_PointSize = min(size * uPixel / max(d, 0.1), ${kind === 'fireflies' ? '42.0' : kind === 'leaves' ? '36.0' : '24.0'});
+          gl_PointSize = min(size * uPixel / max(d, 0.1), ${kind === 'fireflies' ? '30.0' : kind === 'leaves' ? '36.0' : '24.0'});
           vFade *= smoothstep(1.2, 3.0, d);
           gl_Position = projectionMatrix * mv;
         }`,

@@ -181,7 +181,7 @@ export const enchanted: Palette = {
   aspen: '#2c3a4f',
   aspenAlt: '#3a3560',
   fogDensity: 0.03,
-  fireflies: 1.15,
+  fireflies: 0.7,
   mushrooms: 1.4,
   stars: 1.2,
   mist: 0.85,
