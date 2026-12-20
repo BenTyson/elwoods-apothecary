@@ -136,7 +136,8 @@ function Driver({
     for (const hz of [HOLD.fox, HOLD.bird]) {
       if (hz === null) continue;
       const ph = (START_Z - hz) / (START_Z - END_Z);
-      if (target > ph && p.current <= ph + 0.003) target = ph;
+      // a strolling walker pauses to watch; a jump down the trail (trail map, a long fling) goes straight past
+      if (target > ph && target - ph < 0.08 && p.current <= ph + 0.003) target = ph;
     }
     const accel = (target - p.current) * k * k - vel.current * 2 * k;
     vel.current += accel * d;

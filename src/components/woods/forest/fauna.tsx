@@ -4,310 +4,50 @@
 // late morning, and at golden hour a fox trots out of the undergrowth, stops in the
 // middle of the trail to look your way, and goes on. Both are painted sprite sheets,
 // seen side-on as they cross, played when the walker reaches the right spot.
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import type { LivePalette } from './palettes';
 import { FOX_RUN, type Shared } from './layout';
+import { BIRD_COLS, BIRD_FEET_V, BIRD_H, BIRD_PAD, BIRD_ROWS, BIRD_W, FOX_FRAMES, FOX_H, FOX_PAD, FOX_W, paintBirdSheet, paintFoxSheet } from './fauna-paint';
 
 /* ------------------------------------------------------------------------ */
-/* Painted sprite sheets                                                     */
+/* Painted sprite sheets (see fauna-paint.ts)                                 */
 /* ------------------------------------------------------------------------ */
 
-const FOX_FRAMES = 8; // 6 trot, 1 standing alert, 1 looking back over the shoulder
-const FOX_W = 320;
-const FOX_H = 200;
-
-function makeFoxSheet() {
-  const c = document.createElement('canvas');
-  c.width = FOX_W * FOX_FRAMES;
-  c.height = FOX_H;
-  const g = c.getContext('2d')!;
-  const orange = '#c9622a';
-  const dark = '#2a1c16';
-  const cream = '#f1e6d6';
-  for (let f = 0; f < FOX_FRAMES; f++) {
-    const stand = f >= 6;
-    const look = f === 7;
-    const ph = (f / 6) * Math.PI * 2;
-    const bob = stand ? 0 : Math.sin(ph * 2) * 2.2;
-    g.save();
-    g.translate(f * FOX_W, bob);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    // a leg: shoulder/hip, knee, foot; orange above, black stockings below
-    const leg = (x0: number, y0: number, swing: number, front: boolean, shade: number) => {
-      const lift = Math.max(0, -Math.cos(swing)) * (stand ? 0 : 1);
-      const th = stand ? 0.04 : Math.sin(swing) * 0.5;
-      const L1 = front ? 36 : 36;
-      const L2 = front ? 42 : 44;
-      const kx = x0 + Math.sin(th) * L1;
-      const ky = y0 + Math.cos(th) * L1;
-      const bend = (front ? -1 : 1) * (0.15 + lift * 0.9);
-      const fx = kx + Math.sin(th + bend) * L2;
-      const fy = Math.min(188, ky + Math.cos(th + bend) * L2);
-      const tone = (hex: string) => {
-        const n = parseInt(hex.slice(1), 16);
-        const k = shade;
-        return `rgb(${((n >> 16) & 255) * k | 0},${((n >> 8) & 255) * k | 0},${(n & 255) * k | 0})`;
-      };
-      g.strokeStyle = tone(orange);
-      g.lineWidth = front ? 16 : 21;
-      g.beginPath();
-      g.moveTo(x0, y0);
-      g.lineTo(kx, ky);
-      g.stroke();
-      g.strokeStyle = tone(dark);
-      g.lineWidth = 10;
-      g.beginPath();
-      g.moveTo(kx - Math.sin(th) * 8, ky - Math.cos(th) * 8);
-      g.lineTo(kx, ky);
-      g.lineTo(fx, fy);
-      g.stroke();
-      g.fillStyle = tone(dark);
-      g.beginPath();
-      g.ellipse(fx + 4, fy, 7, 4, 0, 0, Math.PI * 2);
-      g.fill();
+/**
+ * A texture for a painted sheet. Painting takes a moment, so it happens when the browser
+ * is idle after the forest has appeared, not while the page is loading.
+ */
+function useSheet(paint: () => HTMLCanvasElement, w: number, h: number) {
+  const tex = useMemo(() => {
+    const blank = document.createElement('canvas');
+    blank.width = w;
+    blank.height = h;
+    const t = new THREE.CanvasTexture(blank);
+    t.colorSpace = THREE.NoColorSpace;
+    t.premultiplyAlpha = true;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = 4;
+    return t;
+  }, [w, h]);
+  useEffect(() => {
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      tex.image = paint();
+      tex.needsUpdate = true;
     };
-    // far legs, in shadow
-    leg(212, 104, ph + Math.PI, true, 0.62);
-    leg(112, 100, ph, false, 0.62);
-    // the brush: big, low, swinging a little, white at the tip
-    const sw = stand ? -6 : Math.sin(ph) * 5;
-    const tail = g.createLinearGradient(20, 0, 110, 0);
-    tail.addColorStop(0, '#b4521f');
-    tail.addColorStop(1, orange);
-    g.fillStyle = tail;
-    g.beginPath();
-    g.moveTo(104, 84);
-    g.bezierCurveTo(70, 76, 34, 86 + sw, 14, 112 + sw);
-    g.bezierCurveTo(26, 128 + sw, 62, 118 + sw, 106, 104);
-    g.closePath();
-    g.fill();
-    g.fillStyle = cream;
-    g.beginPath();
-    g.ellipse(18, 112 + sw, 11, 8, -0.5, 0, Math.PI * 2);
-    g.fill();
-    // body
-    const body = g.createLinearGradient(0, 70, 0, 124);
-    body.addColorStop(0, '#a94c1d');
-    body.addColorStop(0.45, orange);
-    body.addColorStop(1, '#d98a52');
-    g.fillStyle = body;
-    g.beginPath();
-    g.moveTo(98, 92);
-    g.bezierCurveTo(104, 72, 170, 70, 214, 76);
-    g.bezierCurveTo(236, 80, 242, 108, 226, 122);
-    g.bezierCurveTo(200, 128, 150, 120, 116, 118);
-    g.bezierCurveTo(98, 114, 92, 102, 98, 92);
-    g.fill();
-    // pale belly and chest
-    g.fillStyle = cream;
-    g.beginPath();
-    g.ellipse(170, 117, 40, 5, 0, 0, Math.PI * 2);
-    g.fill();
-    // near legs
-    leg(214, 106, ph, true, 1);
-    leg(114, 102, ph + Math.PI, false, 1);
-    // neck and head: raised and alert when standing, turned toward the walker when looking
-    const hx = stand ? 262 : 258;
-    const hy = stand ? 52 : 66 + Math.sin(ph * 2) * 1.5;
-    g.fillStyle = orange;
-    g.beginPath();
-    g.moveTo(206, 78);
-    g.quadraticCurveTo(230, 60, hx - 6, hy - 4);
-    g.lineTo(hx + 6, hy + 14);
-    g.quadraticCurveTo(244, 100, 226, 112);
-    g.closePath();
-    g.fill();
-    g.fillStyle = cream;
-    g.beginPath();
-    g.moveTo(232, 104);
-    g.quadraticCurveTo(250, 92, hx + 4, hy + 14);
-    g.lineTo(hx - 2, hy + 18);
-    g.quadraticCurveTo(244, 104, 232, 112);
-    g.closePath();
-    g.fill();
-    g.save();
-    g.translate(hx, hy);
-    if (look) {
-      // facing us: a broad mask, both ears up, white cheeks
-      g.fillStyle = orange;
-      g.beginPath();
-      g.ellipse(0, 4, 17, 15, 0, 0, Math.PI * 2);
-      g.fill();
-      for (const sx of [-1, 1]) {
-        g.fillStyle = dark;
-        g.beginPath();
-        g.moveTo(sx * 6, -6);
-        g.lineTo(sx * 17, -30);
-        g.lineTo(sx * 18, -4);
-        g.closePath();
-        g.fill();
-        g.fillStyle = cream;
-        g.beginPath();
-        g.ellipse(sx * 9, 12, 8, 6, sx * 0.4, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = '#141010';
-        g.beginPath();
-        g.ellipse(sx * 6.5, 1, 2.6, 2, 0, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.fillStyle = cream;
-      g.beginPath();
-      g.moveTo(-6, 8);
-      g.lineTo(6, 8);
-      g.lineTo(0, 22);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#141010';
-      g.beginPath();
-      g.ellipse(0, 21, 3, 2.4, 0, 0, Math.PI * 2);
-      g.fill();
-    } else {
-      // profile: tall ears, long fine muzzle
-      g.fillStyle = dark;
-      g.beginPath();
-      g.moveTo(-8, -4);
-      g.lineTo(-6, -30);
-      g.lineTo(6, -6);
-      g.closePath();
-      g.fill();
-      g.fillStyle = orange;
-      g.beginPath();
-      g.moveTo(-14, 0);
-      g.bezierCurveTo(-12, -14, 10, -12, 16, 0);
-      g.lineTo(36, 8);
-      g.quadraticCurveTo(30, 14, 14, 14);
-      g.quadraticCurveTo(-8, 18, -14, 0);
-      g.fill();
-      g.fillStyle = cream;
-      g.beginPath();
-      g.moveTo(6, 10);
-      g.quadraticCurveTo(24, 14, 34, 10);
-      g.quadraticCurveTo(26, 18, 8, 16);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#141010';
-      g.beginPath();
-      g.ellipse(36, 8, 3, 2.4, 0, 0, Math.PI * 2);
-      g.fill();
-      g.beginPath();
-      g.ellipse(6, -1, 2.4, 1.8, 0.2, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.restore();
-    g.restore();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-const BIRD_FRAMES = 5; // wings up, half up, spread, down, tucked
-const BIRD_W = 256;
-const BIRD_H = 192;
-
-function makeBirdSheet() {
-  const c = document.createElement('canvas');
-  c.width = BIRD_W * BIRD_FRAMES;
-  c.height = BIRD_H;
-  const g = c.getContext('2d')!;
-  const azure = '#3b86d8';
-  const deep = '#1d4b98';
-  for (let f = 0; f < BIRD_FRAMES; f++) {
-    g.save();
-    g.translate(f * BIRD_W, 0);
-    // wing tip for each frame, relative to the shoulder at (138, 92)
-    const tips = [
-      [-34, -80],
-      [-56, -46],
-      [-70, -4],
-      [-40, 62],
-      [-60, 4],
-    ];
-    const [tx, ty] = tips[f];
-    const sx = 138,
-      sy = 92;
-    const wing = (shade: number, ox: number, oy: number) => {
-      const grd = g.createLinearGradient(sx, sy, sx + tx, sy + ty);
-      grd.addColorStop(0, shade < 1 ? '#2a5fa8' : azure);
-      grd.addColorStop(0.65, shade < 1 ? '#17407e' : '#2f72c4');
-      grd.addColorStop(1, shade < 1 ? '#0f2c5a' : deep);
-      g.fillStyle = grd;
-      g.beginPath();
-      g.moveTo(sx + 12 + ox, sy + oy);
-      // leading edge out to the tip, then back along the fanned flight feathers
-      g.quadraticCurveTo(sx + tx * 0.4 + 10 + ox, sy + ty * 0.55 + oy - 6, sx + tx + ox, sy + ty + oy);
-      const n = 6;
-      for (let k = 1; k <= n; k++) {
-        const t = k / n;
-        const bx = sx + tx * (1 - t) - 22 * t + ox;
-        const by = sy + ty * (1 - t) + 4 * t + oy;
-        const nx = -ty,
-          ny = tx;
-        const len = Math.hypot(nx, ny) || 1;
-        g.lineTo(bx + (nx / len) * 9 * (1 - t * 0.4), by + (ny / len) * 9 * (1 - t * 0.4));
-        g.lineTo(bx, by);
-      }
-      g.closePath();
-      g.fill();
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const id = ric ? ric(run, { timeout: 4000 }) : window.setTimeout(run, 1500);
+    return () => {
+      done = true;
+      if (!ric) clearTimeout(id);
     };
-    if (f !== 4) wing(0.7, 6, -2); // far wing
-    // tail: long and forked
-    g.fillStyle = deep;
-    g.beginPath();
-    g.moveTo(104, 94);
-    g.lineTo(38, 98);
-    g.lineTo(54, 104);
-    g.lineTo(40, 110);
-    g.lineTo(108, 102);
-    g.closePath();
-    g.fill();
-    // body: azure back, rust breast, pale belly
-    const body = g.createLinearGradient(0, 78, 0, 112);
-    body.addColorStop(0, azure);
-    body.addColorStop(0.5, '#c2703a');
-    body.addColorStop(1, '#e8dccb');
-    g.fillStyle = body;
-    g.beginPath();
-    g.moveTo(100, 96);
-    g.bezierCurveTo(118, 78, 160, 74, 180, 84);
-    g.bezierCurveTo(186, 96, 170, 110, 140, 110);
-    g.bezierCurveTo(118, 110, 104, 104, 100, 96);
-    g.fill();
-    // head
-    g.fillStyle = azure;
-    g.beginPath();
-    g.ellipse(184, 82, 15, 13, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#222';
-    g.beginPath();
-    g.moveTo(197, 80);
-    g.lineTo(211, 84);
-    g.lineTo(197, 87);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#0c0c10';
-    g.beginPath();
-    g.arc(188, 80, 2.6, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = 'rgba(255,255,255,.8)';
-    g.beginPath();
-    g.arc(188.8, 79.2, 0.9, 0, Math.PI * 2);
-    g.fill();
-    wing(1, 0, 0); // near wing
-    g.restore();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.anisotropy = 4;
+  }, [tex, paint]);
   return tex;
 }
 
@@ -315,9 +55,16 @@ function makeBirdSheet() {
 /* A sprite that crosses the trail once the walker reaches a spot            */
 /* ------------------------------------------------------------------------ */
 
-function spriteMaterial(shared: Shared, tex: THREE.Texture, frames: number) {
+/**
+ * A painted sheet laid out as a grid of frames (cols x rows), with the rim masks in the
+ * same grid below it. cellH and rimOff are the frame height and the rim grid's offset as
+ * fractions of the whole sheet's height.
+ */
+function spriteMaterial(shared: Shared, tex: THREE.Texture, cols: number, rows: number, cellH: number, rimOff: number, rimK: number) {
   return new THREE.ShaderMaterial({
     transparent: true,
+    premultipliedAlpha: true,
+    depthWrite: false,
     side: THREE.DoubleSide,
     uniforms: {
       ...shared,
@@ -327,15 +74,20 @@ function spriteMaterial(shared: Shared, tex: THREE.Texture, frames: number) {
       uPos: { value: new THREE.Vector3() },
       uSize: { value: new THREE.Vector2(1, 1) },
       uFade: { value: 0 },
+      uCellH: { value: cellH },
+      uRimOff: { value: rimOff },
+      uRimK: { value: rimK },
     },
     vertexShader: /* glsl */ `
       ${common}
       uniform float uFrame; uniform float uFlip; uniform vec3 uPos; uniform vec2 uSize;
-      varying vec2 vUv; varying vec3 vWorld;
+      varying vec2 vUv; varying vec3 vWorld; varying float vRow;
       void main() {
         vec2 u = uv;
         if (uFlip < 0.0) u.x = 1.0 - u.x;
-        vUv = vec2((u.x + uFrame) / ${frames.toFixed(1)}, u.y);
+        float c = mod(uFrame, ${cols.toFixed(1)});
+        vRow = floor(uFrame / ${cols.toFixed(1)} + 0.001);
+        vUv = vec2((u.x + c) / ${cols.toFixed(1)}, u.y);
         // stand broadside to the walker
         vec3 toCam = cameraPosition - uPos; toCam.y = 0.0;
         vec3 right = normalize(vec3(-toCam.z, 0.0, toCam.x));
@@ -345,16 +97,26 @@ function spriteMaterial(shared: Shared, tex: THREE.Texture, frames: number) {
       }`,
     fragmentShader: /* glsl */ `
       ${common}
-      uniform sampler2D uTex; uniform float uFade;
-      varying vec2 vUv; varying vec3 vWorld;
+      uniform sampler2D uTex; uniform float uFade; uniform float uCellH; uniform float uRimOff; uniform float uRimK;
+      varying vec2 vUv; varying vec3 vWorld; varying float vRow;
       void main() {
-        vec4 t = texture2D(uTex, vUv);
-        if (t.a < 0.45) discard;
-        vec3 col = t.rgb * (uAmbient * 1.25 + 0.32);
-        // warm rim light when the sun is low behind it
+        // the painted animal in its cell, and its rim mask in the matching cell below
+        float v = 1.0 - (vRow + 1.0 - vUv.y) * uCellH;
+        vec4 t = texture2D(uTex, vec2(vUv.x, v));
+        if (t.a < 0.02) discard;
+        float rim = texture2D(uTex, vec2(vUv.x, v - uRimOff)).r;
+        vec3 alb = t.rgb / t.a;
+        // ambient from the forest around it, a little brighter on top where the sky reaches
+        vec3 col = alb * (uAmbient * 1.25 + 0.3) * (0.9 + 0.2 * vUv.y);
+        // the coat's edges catch the sun, strongest when it is low and behind the animal
         vec3 V = normalize(vWorld - cameraPosition);
-        col += uSunColor * t.rgb * pow(max(dot(V, uSunDir), 0.0), 2.0) * 0.8;
-        gl_FragColor = vec4(applyFog(col, vWorld), smoothstep(0.45, 0.6, t.a) * uFade);
+        float back = pow(max(dot(V, uSunDir), 0.0), 2.0);
+        col += uSunColor * (alb * 0.6 + 0.25) * rim * (0.35 + 1.4 * back) * uRimK;
+        col += uSunColor * alb * back * 0.35;
+        // and, in the enchanted dark, a faint glow of foxfire on the fur
+        col += vec3(0.35, 0.9, 0.7) * rim * uMagic * 0.25;
+        float a = t.a * uFade;
+        gl_FragColor = vec4(applyFog(col, vWorld) * a, a);
       }`,
   });
 }
@@ -399,10 +161,38 @@ function crossingTime(st: { armed: boolean; t: number; triggerZ: number }, camZ:
   return st.t;
 }
 
+/** A soft shadow on the ground beneath an animal. */
+const SHADOW_GEO = /* @__PURE__ */ (() => (typeof window === 'undefined' ? null : new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)))();
+function makeShadowMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    uniforms: { uOpacity: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity; varying vec2 vUv;
+      void main() {
+        float d = length((vUv - 0.5) * 2.0);
+        float a = (1.0 - smoothstep(0.15, 1.0, d)) * uOpacity;
+        gl_FragColor = vec4(0.05, 0.03, 0.02, a);
+      }`,
+  });
+}
+
 export function Fox({ shared }: { live: LivePalette; shared: Shared }) {
-  const tex = useMemo(() => makeFoxSheet(), []);
-  const mat = useMemo(() => spriteMaterial(shared, tex, FOX_FRAMES), [shared, tex]);
-  const geo = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), []);
+  const tex = useSheet(paintFoxSheet, FOX_W * FOX_FRAMES, FOX_H * 2 + FOX_PAD);
+  const mat = useMemo(() => {
+    const ch = FOX_H * 2 + FOX_PAD;
+    return spriteMaterial(shared, tex, FOX_FRAMES, 1, FOX_H / ch, (FOX_H + FOX_PAD) / ch, 1);
+  }, [shared, tex]);
+  // the paws sit 12/200 of the way up the frame; drop the plane so they touch the trail
+  const geo = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(0, 0.5 - 12 / 200, 0), []);
+  const shadowGeo = SHADOW_GEO!;
+  const shadowMat = useMemo(() => makeShadowMaterial(), []);
+  const shadow = useRef<THREE.Mesh>(null);
+
   const AHEAD = 18;
   const st = useCrossing(FOX_RUN.z + AHEAD);
   const T1 = 2.9, // trot in to the middle of the trail
@@ -421,6 +211,7 @@ export function Fox({ shared }: { live: LivePalette; shared: Shared }) {
     HOLD.fox = t >= 0 && t < T1 + T2 + T3 ? FOX_RUN.z + 6 : null;
     if (t < 0 || t > T1 + T2 + T3 + T4 || camera.position.z < FOX_RUN.z + 1.2) {
       mat.uniforms.uFade.value = 0;
+      shadowMat.uniforms.uOpacity.value = 0;
       return;
     }
     const z = FOX_RUN.z;
@@ -446,51 +237,105 @@ export function Fox({ shared }: { live: LivePalette; shared: Shared }) {
     mat.uniforms.uFrame.value = frame;
     mat.uniforms.uFlip.value = -1;
     mat.uniforms.uPos.value.set(x, 0, z);
-    mat.uniforms.uSize.value.set(1.8, 1.12);
+    mat.uniforms.uSize.value.set(2.0, 1.25);
     const total = T1 + T2 + T3 + T4;
     mat.uniforms.uFade.value = Math.min(1, t / 0.3, (total - t) / 0.5);
+    shadowMat.uniforms.uOpacity.value = mat.uniforms.uFade.value * 0.42;
+    shadow.current?.position.set(x, 0.03, z);
   });
-  return <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />;
+  return (
+    <>
+      <mesh ref={shadow} geometry={shadowGeo} material={shadowMat} scale={[1.4, 1, 0.46]} frustumCulled={false} renderOrder={1} />
+      <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />
+    </>
+  );
 }
 
 export function Bird({ shared }: { live: LivePalette; shared: Shared }) {
-  const tex = useMemo(() => makeBirdSheet(), []);
-  const mat = useMemo(() => spriteMaterial(shared, tex, BIRD_FRAMES), [shared, tex]);
+  const tex = useSheet(paintBirdSheet, BIRD_W * BIRD_COLS, BIRD_H * BIRD_ROWS * 2 + BIRD_PAD);
+  const mat = useMemo(() => {
+    const ch = BIRD_H * BIRD_ROWS * 2 + BIRD_PAD;
+    return spriteMaterial(shared, tex, BIRD_COLS, BIRD_ROWS, BIRD_H / ch, (BIRD_H * BIRD_ROWS + BIRD_PAD) / ch, 0.85);
+  }, [shared, tex]);
   const geo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  const shadowGeo = SHADOW_GEO!;
+  const shadowMat = useMemo(() => makeShadowMaterial(), []);
+  const shadow = useRef<THREE.Mesh>(null);
   const TRIGGER = -24;
-  const CROSS = -38; // where it crosses the trail
+  const LAND = -38; // where it lands on the trail
   const st = useCrossing(TRIGGER);
-  const D = 4.2;
-  // it is coming in over the trail by the time you are 8 m from where it crosses
+  const SX = 2.4;
+  const SY = 1.8;
+  const FLY = 2.0, // swooping in to land
+    STAND = 0.7, // crest up, looking about
+    PECK = 0.9, // two quick pecks at the acorn
+    ACORN = 1.1, // stands with the acorn in its bill
+    AWAY = 1.6; // and off into the trees with it
+  const D = FLY + STAND + PECK + ACORN + AWAY;
+  const GROUND_Y = (0.5 - BIRD_FEET_V) * SY;
+  // it is nearly down by the time you reach the spot where you stop to watch
   const keys: [number, number][] = [
     [0, 0],
-    [TRIGGER - CROSS - 8, D * 0.35],
+    [TRIGGER - LAND - 5.5, FLY * 0.85],
   ];
   useFrame(({ camera, clock }, dt) => {
     const now = clock.elapsedTime;
     const t = crossingTime(st.current, camera.position.z, dt, keys);
-    // a short beat to watch it pass over the trail
-    HOLD.bird = t >= 0 && t < D * 0.75 ? CROSS + 6 : null;
-    if (t < 0 || t > D || camera.position.z < CROSS + 1) {
+    // you stop about 4 m short of it while it is on the ground
+    HOLD.bird = t >= 0 && t < D - AWAY + 0.1 ? LAND + 4.2 : null;
+    if (t < 0 || t > D || camera.position.z < LAND + 1) {
       mat.uniforms.uFade.value = 0;
+      shadowMat.uniforms.uOpacity.value = 0;
       return;
     }
-    const u = t / D;
-    // swoops in from the right, dips low over the trail (under the words on screen), and climbs away into the trees
-    const z = CROSS + 1 - u * 2;
-    const px = PATH_JS(z);
-    const x = px + 9 - u * 18;
-    const y = 2.6 - Math.sin(u * Math.PI) * 2.0 + u * 1.0;
-    // bounding flight: a burst of wingbeats, then a short glide with wings tucked
-    const cyc = (now * 1.6) % 1;
-    let frame: number;
-    if (cyc < 0.62) frame = [0, 1, 2, 3, 2, 1][Math.floor((now * 22) % 6)];
-    else frame = 4;
+    const land: [number, number, number] = [PATH_JS(LAND) + 0.35, GROUND_Y, LAND];
+    let x = land[0],
+      y = land[1],
+      z = land[2],
+      frame = 9,
+      shadowK = 1;
+    const flap = (rate: number) => Math.floor((now * rate) % 8);
+    if (t < FLY) {
+      // a long swoop down from the right, a glide, and a flare of the wings to land
+      const u = t / FLY;
+      const s = 1 - Math.pow(1 - u, 2.2);
+      x = land[0] + 8 * (1 - s);
+      z = land[2] - 1.6 * (1 - s);
+      y = land[1] + 0.12 + 3.1 * Math.pow(1 - s, 1.5);
+      frame = u < 0.62 ? flap(24) : u < 0.86 ? 8 : 0;
+      shadowK = Math.max(0, 1 - (y - land[1]) / 2.5);
+    } else if (t < FLY + STAND) {
+      frame = 9;
+    } else if (t < FLY + STAND + PECK) {
+      const k = (t - FLY - STAND) / PECK;
+      frame = k < 0.25 || (k > 0.5 && k < 0.75) ? 10 : 9;
+    } else if (t < FLY + STAND + PECK + ACORN) {
+      const k = (t - FLY - STAND - PECK) / ACORN;
+      frame = 11;
+      // a little hop, pleased with itself
+      if (k > 0.45 && k < 0.65) y += Math.sin(((k - 0.45) / 0.2) * Math.PI) * 0.08;
+    } else {
+      // off, up and away to the left with its prize
+      const u = (t - D + AWAY) / AWAY;
+      const s = u * u;
+      x = land[0] - 9 * s;
+      z = land[2] - 2 * s;
+      y = land[1] + 0.12 + 3.6 * Math.pow(u, 1.4);
+      frame = flap(28);
+      shadowK = Math.max(0, 1 - (y - land[1]) / 2.5);
+    }
     mat.uniforms.uFrame.value = frame;
     mat.uniforms.uFlip.value = 1;
     mat.uniforms.uPos.value.set(x, y, z);
-    mat.uniforms.uSize.value.set(1.9, 1.42);
+    mat.uniforms.uSize.value.set(SX, SY);
     mat.uniforms.uFade.value = Math.min(1, t / 0.25, (D - t) / 0.3);
+    shadowMat.uniforms.uOpacity.value = mat.uniforms.uFade.value * 0.38 * shadowK;
+    shadow.current?.position.set(x + 0.05, 0.03, z);
   });
-  return <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />;
+  return (
+    <>
+      <mesh ref={shadow} geometry={shadowGeo} material={shadowMat} scale={[0.7, 1, 0.26]} frustumCulled={false} renderOrder={1} />
+      <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />
+    </>
+  );
 }
