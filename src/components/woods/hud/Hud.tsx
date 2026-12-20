@@ -40,10 +40,12 @@ export function Hud() {
     else ambience().stop();
   }, [sound]);
 
+  const walkTime = useWoods((s) => s.walkTime);
   useEffect(() => {
     const scene = pathname.startsWith('/crystals') ? 'creek' : 'forest';
-    ambience().set(time, winter, scene);
-  }, [time, winter, pathname]);
+    // on the opening walk the soundscape follows the light, from dawn chorus to night crickets
+    ambience().set(pathname === '/' && walkTime ? walkTime : time, winter, scene);
+  }, [time, walkTime, winter, pathname]);
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 40);

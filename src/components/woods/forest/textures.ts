@@ -118,22 +118,30 @@ export function makeLeafTexture(size = 512) {
  */
 export function makeFoliageTexture(size = 512) {
   const c = document.createElement('canvas');
-  c.width = size * 2;
+  c.width = size * 3;
   c.height = size;
   const g = c.getContext('2d')!;
   g.fillStyle = 'rgba(0,0,0,0)';
   g.fillRect(0, 0, c.width, c.height);
 
-  const leaf = (x: number, y: number, L: number, rot: number, v: number) => {
+  const leaf = (x: number, y: number, L: number, rot: number, v: number, round = false) => {
     g.save();
     g.translate(x, y);
     g.rotate(rot);
     const lv = Math.round(v * 255);
-    g.fillStyle = `rgb(${lv},${lv},${lv})`;
+    // green channel carries a per-leaf random value, used for the aspen shimmer
+    g.fillStyle = `rgb(${lv},${Math.round(Math.random() * 255)},${lv})`;
     g.beginPath();
-    g.moveTo(-L, 0);
-    g.quadraticCurveTo(-L * 0.1, -L * 0.52, L, 0);
-    g.quadraticCurveTo(-L * 0.1, L * 0.52, -L, 0);
+    if (round) {
+      // aspen: a rounded heart-shaped leaf with a fine point
+      g.moveTo(L, 0);
+      g.bezierCurveTo(L * 0.4, -L * 0.95, -L * 0.9, -L * 0.75, -L * 0.75, 0);
+      g.bezierCurveTo(-L * 0.9, L * 0.75, L * 0.4, L * 0.95, L, 0);
+    } else {
+      g.moveTo(-L, 0);
+      g.quadraticCurveTo(-L * 0.1, -L * 0.52, L, 0);
+      g.quadraticCurveTo(-L * 0.1, L * 0.52, -L, 0);
+    }
     g.fill();
     // midrib, slightly darker
     g.strokeStyle = `rgba(0,0,0,0.25)`;
@@ -145,12 +153,12 @@ export function makeFoliageTexture(size = 512) {
     g.restore();
   };
 
-  for (let cell = 0; cell < 2; cell++) {
+  for (let cell = 0; cell < 3; cell++) {
     const r = rng(31 + cell * 17);
     const ox = cell * size;
     const cx = ox + size / 2;
     const cy = size / 2;
-    const pts: { x: number; y: number; L: number; rot: number; v: number }[] = [];
+    const pts: { x: number; y: number; L: number; rot: number; v: number; round?: boolean }[] = [];
     if (cell === 0) {
       // a spray: several twigs fanning out, leaves along them
       const twigs = 7;
@@ -173,6 +181,18 @@ export function makeFoliageTexture(size = 512) {
             pts.push({ x: lx, y: ly, L, rot: a + (r() - 0.5) * 0.5, v: Math.min(1, lit * (0.75 + r() * 0.35)) });
           }
         }
+      }
+    } else if (cell === 2) {
+      // aspen: loose clusters of round leaves on slender stalks
+      for (let i = 0; i < 520; i++) {
+        const a = r() * Math.PI * 2;
+        const d = Math.pow(r(), 0.7);
+        const x = cx + Math.cos(a) * d * size * 0.42;
+        const y = cy + Math.sin(a) * d * size * 0.4;
+        const L = size * (0.026 + r() * 0.016);
+        const top = 1 - (y - cy + size * 0.4) / (size * 0.8);
+        const v = 0.25 + 0.5 * top + 0.3 * d;
+        pts.push({ x, y, L, rot: r() * Math.PI * 2, v: Math.min(1, v * (0.8 + r() * 0.3)), round: true });
       }
     } else {
       // a dense dome: leaves fill an ellipse, lit from above
@@ -199,7 +219,7 @@ export function makeFoliageTexture(size = 512) {
     g.beginPath();
     g.rect(ox + 2, 2, size - 4, size - 4);
     g.clip();
-    for (const p of pts) leaf(p.x, p.y, p.L, p.rot, p.v);
+    for (const p of pts) leaf(p.x, p.y, p.L, p.rot, p.v, p.round);
     g.restore();
   }
   const tex = new THREE.CanvasTexture(c);
@@ -234,6 +254,237 @@ export function makeGrassTexture(size = 256) {
   const tex = new THREE.CanvasTexture(c);
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/** Four drifts of wildflowers side by side: ox-eye daisies, lupines, wild roses, bluebells. */
+export function makeFlowerTexture(size = 256) {
+  const c = document.createElement('canvas');
+  c.width = size * 4;
+  c.height = size;
+  const g = c.getContext('2d')!;
+  const r = rng(303);
+  const stem = (x0: number, x1: number, y1: number, w = 2) => {
+    g.strokeStyle = '#4c6b33';
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(x0, size);
+    g.quadraticCurveTo((x0 + x1) / 2 + (r() - 0.5) * 10, (size + y1) / 2, x1, y1);
+    g.stroke();
+    // a leaf or two on the way up
+    for (let k = 0; k < 2; k++) {
+      const t = 0.3 + r() * 0.35;
+      const lx = x0 + (x1 - x0) * t,
+        ly = size + (y1 - size) * t;
+      const dir = r() < 0.5 ? -1 : 1;
+      g.fillStyle = '#5a7a3a';
+      g.beginPath();
+      g.ellipse(lx + dir * 7, ly, 9, 3, dir * -0.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  for (let cell = 0; cell < 4; cell++) {
+    const ox = cell * size;
+    g.save();
+    g.beginPath();
+    g.rect(ox + 2, 0, size - 4, size);
+    g.clip();
+    const n = cell === 1 ? 5 : 7;
+    for (let i = 0; i < n; i++) {
+      const x0 = ox + size * (0.22 + r() * 0.56);
+      const x1 = x0 + (r() - 0.5) * size * 0.3;
+      const y1 = size * (0.12 + r() * 0.4);
+      stem(x0, x1, y1 + (cell === 1 ? size * 0.25 : 0), cell === 1 ? 3 : 2);
+      if (cell === 0) {
+        // ox-eye daisy
+        for (let pI = 0; pI < 14; pI++) {
+          const a = (pI / 14) * Math.PI * 2;
+          g.fillStyle = pI % 2 ? '#f6f3ea' : '#ebe7dc';
+          g.beginPath();
+          g.ellipse(x1 + Math.cos(a) * 9, y1 + Math.sin(a) * 6, 8, 2.6, a, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.fillStyle = '#e8b630';
+        g.beginPath();
+        g.arc(x1, y1, 4.5, 0, Math.PI * 2);
+        g.fill();
+      } else if (cell === 1) {
+        // lupine spike: stacked florets, paler toward the tip
+        const top = y1;
+        for (let k = 0; k < 16; k++) {
+          const t = k / 15;
+          const yy = top + size * 0.25 - t * size * 0.3 + size * 0.05;
+          const wv = 9 * (1 - t * 0.7);
+          const col = t < 0.5 ? '#7b5bc4' : t < 0.8 ? '#9b7ed6' : '#c3b0ea';
+          g.fillStyle = col;
+          for (const sd of [-1, 1]) {
+            g.beginPath();
+            g.ellipse(x1 + sd * wv * 0.55, yy, wv * 0.55, 3.6, sd * 0.4, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      } else if (cell === 2) {
+        // wild rose: five soft pink petals around a gold heart
+        for (let pI = 0; pI < 5; pI++) {
+          const a = (pI / 5) * Math.PI * 2 + r();
+          g.fillStyle = pI % 2 ? '#e58aa2' : '#d76f8c';
+          g.beginPath();
+          g.ellipse(x1 + Math.cos(a) * 7, y1 + Math.sin(a) * 6, 7.5, 6, a, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.fillStyle = '#f0c75a';
+        g.beginPath();
+        g.arc(x1, y1, 3.2, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        // bluebells nodding along an arched stem
+        for (let k = 0; k < 5; k++) {
+          const bx = x1 + k * 5 * (x1 > x0 ? 1 : -1);
+          const by = y1 + k * 7;
+          g.fillStyle = k % 2 ? '#5f86e0' : '#7aa0f0';
+          g.beginPath();
+          g.moveTo(bx - 5, by);
+          g.quadraticCurveTo(bx, by - 9, bx + 5, by);
+          g.lineTo(bx + 6, by + 8);
+          g.quadraticCurveTo(bx, by + 5, bx - 6, by + 8);
+          g.closePath();
+          g.fill();
+        }
+      }
+    }
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/**
+ * A doe in profile, two frames side by side: grazing, then head raised.
+ * R = shading (lit back to shaded belly), G = pale patches, A = coverage.
+ */
+export function makeDeerTexture(size = 512) {
+  // R = coat lightness, G = pale fur (belly, throat, rump), B = near-black (eye, nose, hooves)
+  const c = document.createElement('canvas');
+  c.width = size * 2;
+  c.height = size;
+  const g = c.getContext('2d')!;
+  const k = size / 512;
+  const leg = (pts: number[], widths: number[], col: string) => {
+    g.strokeStyle = col;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      g.lineWidth = widths[i / 2];
+      g.beginPath();
+      g.moveTo(pts[i], pts[i + 1]);
+      g.lineTo(pts[i + 2], pts[i + 3]);
+      g.stroke();
+    }
+    g.fillStyle = 'rgb(40,20,255)';
+    g.beginPath();
+    g.ellipse(pts[pts.length - 2] + 2, pts[pts.length - 1] - 4, 6, 6, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  const blob = (x: number, y: number, rx: number, ry: number, rot: number, col: string) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    g.fill();
+  };
+  for (let frame = 0; frame < 2; frame++) {
+    const up = frame === 1;
+    g.save();
+    g.translate(frame * size, 0);
+    g.scale(k, k);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    // far legs, in shadow
+    leg([205, 290, 214, 335, 190, 398, 196, 478, 198, 496], [26, 16, 9, 8], 'rgb(70,0,0)');
+    leg([340, 292, 346, 335, 350, 410, 352, 482, 354, 496], [20, 11, 8, 7], 'rgb(70,0,0)');
+    // body: deep chest, tucked belly, round haunch
+    const body = g.createLinearGradient(0, 195, 0, 305);
+    body.addColorStop(0, 'rgb(120,0,0)');
+    body.addColorStop(0.35, 'rgb(205,0,0)');
+    body.addColorStop(1, 'rgb(150,0,0)');
+    g.fillStyle = body;
+    g.beginPath();
+    g.moveTo(168, 236);
+    g.bezierCurveTo(180, 200, 250, 197, 300, 200);
+    g.bezierCurveTo(330, 202, 350, 212, 358, 234);
+    g.bezierCurveTo(364, 262, 352, 294, 330, 302);
+    g.bezierCurveTo(300, 308, 250, 300, 218, 303);
+    g.bezierCurveTo(182, 306, 156, 288, 155, 262);
+    g.bezierCurveTo(154, 250, 160, 240, 168, 236);
+    g.fill();
+    // near legs
+    leg([188, 282, 200, 332, 176, 396, 182, 478, 184, 496], [32, 18, 10, 8], 'rgb(165,0,0)');
+    leg([322, 288, 326, 334, 322, 410, 324, 482, 326, 496], [24, 12, 9, 7], 'rgb(175,0,0)');
+    // neck and head
+    g.fillStyle = 'rgb(190,0,0)';
+    g.beginPath();
+    let hx: number, hy: number, hr: number;
+    if (up) {
+      g.moveTo(318, 214);
+      g.bezierCurveTo(338, 170, 362, 130, 376, 104);
+      g.lineTo(404, 106);
+      g.bezierCurveTo(396, 150, 372, 220, 360, 262);
+      g.closePath();
+      g.fill();
+      [hx, hy, hr] = [394, 100, 0.42];
+    } else {
+      g.moveTo(330, 210);
+      g.bezierCurveTo(372, 250, 392, 330, 394, 412);
+      g.lineTo(420, 416);
+      g.bezierCurveTo(414, 330, 392, 252, 360, 222);
+      g.closePath();
+      g.fill();
+      [hx, hy, hr] = [410, 432, 1.35];
+    }
+    g.save();
+    g.translate(hx, hy);
+    g.rotate(hr);
+    // head: a wedge from skull to muzzle
+    g.fillStyle = 'rgb(185,0,0)';
+    g.beginPath();
+    g.moveTo(-14, -18);
+    g.bezierCurveTo(10, -22, 34, -6, 46, 8);
+    g.bezierCurveTo(48, 16, 38, 20, 28, 18);
+    g.bezierCurveTo(8, 18, -16, 16, -22, 4);
+    g.bezierCurveTo(-26, -6, -22, -14, -14, -18);
+    g.fill();
+    // big ears
+    blob(-16, -30, 8, 22, -0.35, 'rgb(150,0,0)');
+    blob(-6, -32, 8, 21, 0.15, 'rgb(175,0,0)');
+    blob(-6, -32, 4, 14, 0.15, 'rgb(150,200,0)');
+    // eye and nose
+    blob(8, -6, 4, 3.5, 0, 'rgb(20,0,255)');
+    blob(44, 9, 5, 5, 0, 'rgb(20,0,255)');
+    // pale muzzle band
+    blob(34, 16, 9, 4, 0.2, 'rgb(170,220,0)');
+    g.restore();
+    // pale belly, throat patch and rump
+    g.globalCompositeOperation = 'source-atop';
+    blob(262, 306, 70, 12, 0.02, 'rgba(170,255,0,0.8)');
+    blob(166, 246, 14, 26, 0.2, 'rgba(180,255,0,0.95)');
+    if (up) blob(374, 150, 9, 13, 0.5, 'rgba(180,255,0,0.9)');
+    // muscle highlights on shoulder and haunch
+    for (const [x, y, r] of [[318, 244, 34], [196, 248, 38]] as const) {
+      const hl = g.createRadialGradient(x - 6, y - 10, 2, x, y, r);
+      hl.addColorStop(0, 'rgba(250,0,0,0.55)');
+      hl.addColorStop(1, 'rgba(250,0,0,0)');
+      g.fillStyle = hl;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    g.globalCompositeOperation = 'source-over';
+    // short tail, flicked up
+    blob(158, 228, 7, 15, 0.6, 'rgb(150,40,0)');
+    blob(156, 236, 5, 10, 0.6, 'rgb(190,255,0)');
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   return tex;
 }
 

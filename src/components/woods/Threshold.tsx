@@ -4,8 +4,8 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Wordmark } from './Wordmark';
-import { useWoodsTime, timeLabels } from '@/lib/use-woods-time';
-import { useWoods, type TimeOfDay } from '@/lib/woods-store';
+import { useWoodsTime } from '@/lib/use-woods-time';
+import { useWoods, timeAtDepth } from '@/lib/woods-store';
 import { ambience } from '@/lib/ambience';
 import { places } from '@/data/shop/places';
 import { outbound } from '@/data/shop/links';
@@ -36,7 +36,7 @@ export function Threshold() {
   const progress = useRef(0);
   const beatRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hintRef = useRef<HTMLDivElement>(null);
-  const { time, winter, ready } = useWoodsTime();
+  const { winter, ready } = useWoodsTime();
   const [entered, setEntered] = useState(false);
   const [quality, setQuality] = useState<'high' | 'low'>('high');
   const [clearingOn, setClearingOn] = useState(false);
@@ -69,6 +69,8 @@ export function Threshold() {
           node.style.visibility = o <= 0.001 ? 'hidden' : 'visible';
         }
         if (hintRef.current) hintRef.current.style.opacity = String(Math.max(0, 1 - p * 18));
+        const wt = timeAtDepth(p);
+        if (useWoods.getState().walkTime !== wt) useWoods.getState().setWalkTime(wt);
         const on = p > 0.88;
         setClearingOn((prev) => (prev !== on ? on : prev));
       }
@@ -78,8 +80,51 @@ export function Threshold() {
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      useWoods.getState().setWalkTime(null);
+    };
   }, []);
+
+  // On arrival the walk begins by itself, barely moving at first, then an unhurried stroll.
+  // The visitor takes over the moment they scroll, touch or press a key.
+  useEffect(() => {
+    if (!entered || !ready) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = wrap.current;
+    if (!el || window.scrollY > el.offsetTop + 20) return;
+    let raf = 0;
+    let stopped = false;
+    let pos = window.scrollY;
+    let last = performance.now();
+    const t0 = last + 1600; // let the woods fade in first
+    const stop = () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+    };
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+    events.forEach((e) => window.addEventListener(e, stop, { passive: true, once: true }));
+    const tick = (now: number) => {
+      if (stopped) return;
+      const dt = Math.min(0.25, (now - last) / 1000);
+      last = now;
+      // someone else moved the page (scrollbar, a link): hand it back
+      if (Math.abs(window.scrollY - Math.round(pos)) > 30) return stop();
+      const t = Math.max(0, (now - t0) / 1000);
+      const ramp = Math.min(1, t / 14);
+      const speed = window.innerHeight * 0.05 * ramp * ramp * (3 - 2 * ramp); // px per second
+      const total = el.offsetHeight - window.innerHeight;
+      pos = Math.min(pos + speed * dt, el.offsetTop + total * 0.97);
+      window.scrollTo({ top: Math.round(pos), behavior: 'instant' });
+      if (pos >= el.offsetTop + total * 0.97) return stop();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      stop();
+      events.forEach((e) => window.removeEventListener(e, stop));
+    };
+  }, [entered, ready]);
 
   const skip = () => {
     const el = wrap.current;
@@ -91,7 +136,7 @@ export function Threshold() {
   return (
     <div ref={wrap} className="relative" style={{ height: '1000vh' }}>
       <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#0b1510]">
-        {ready && <ForestCanvas progress={progress} time={time} winter={winter} quality={quality} />}
+        {ready && <ForestCanvas progress={progress} winter={winter} quality={quality} />}
 
         {/* atmosphere layers */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(4,8,6,0.55)_100%)]" />
@@ -189,8 +234,6 @@ export function Threshold() {
           </span>
         </div>
 
-        <SkyDial time={time} hideOnPhone={clearingOn} />
-
         {!clearingOn && (
           <button onClick={skip} className="absolute right-3 top-[4.6rem] z-10 label-caps rounded-full px-4 py-3 text-cream/70 hover:text-cream md:bottom-6 md:right-10 md:top-auto">
             Skip the walk &rarr;
@@ -222,33 +265,3 @@ function Beat({
   );
 }
 
-function SkyDial({ time, hideOnPhone }: { time: TimeOfDay; hideOnPhone?: boolean }) {
-  const override = useWoods((s) => s.timeOverride);
-  const setOverride = useWoods((s) => s.setTimeOverride);
-  const order: TimeOfDay[] = ['dawn', 'day', 'dusk', 'night'];
-  return (
-    <div className={`absolute bottom-5 left-1/2 z-10 ${hideOnPhone ? 'hidden md:block' : ''} -translate-x-1/2 text-center md:bottom-6 md:left-10 md:translate-x-0 md:text-left`}>
-      <div className="flex items-center gap-1 rounded-full border border-cream/15 bg-black/20 p-1 backdrop-blur-md">
-        {order.map((t) => (
-          <button
-            key={t}
-            onClick={() => setOverride(t)}
-            className={`rounded-full px-3 py-1.5 label-caps transition ${time === t ? 'bg-cream/90 text-gray-950' : 'text-cream/70 hover:text-cream'}`}
-            aria-pressed={time === t}
-          >
-            {timeLabels[t]}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-[11px] md:pl-3 tracking-wide text-cream/55 text-shadow-soft">
-        {override ? (
-          <button className="underline underline-offset-2 hover:text-cream" onClick={() => setOverride(null)}>
-            Back to your own sky
-          </button>
-        ) : (
-          'The woods follow your clock'
-        )}
-      </p>
-    </div>
-  );
-}

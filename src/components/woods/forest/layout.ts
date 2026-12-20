@@ -1,0 +1,185 @@
+// Deterministic placement shared by every layer of the forest, so branches, leaves
+// and needles land on the trees they belong to.
+import * as THREE from 'three';
+import { PATH_JS } from './glsl';
+import { rng } from './textures';
+import type { LivePalette } from './palettes';
+
+export const START_Z = 15;
+export const END_Z = -150;
+export const CLEARING = { z: -168, r: 17 };
+
+export function makeShared(live: LivePalette) {
+  return {
+    uTime: { value: 0 },
+    uFogColor: { value: live.fog },
+    uSunColor: { value: live.sun },
+    uSunDir: { value: new THREE.Vector3(0, 0.1, -1).normalize() },
+    uFogDensity: { value: live.fogDensity },
+    uAmbient: { value: live.ambient },
+    uWinter: { value: 0 },
+    uMagic: { value: live.magic },
+  };
+}
+export type Shared = ReturnType<typeof makeShared>;
+
+export const DEER_SPOTS = [
+  { z: -100, side: 1, off: 5.5 },
+  { z: -134, side: -1, off: 7.5 },
+  { z: -139, side: -1, off: 11 },
+];
+/** True near a deer, so the undergrowth leaves it room to be seen. */
+export function nearDeer(x: number, z: number, pad = 3.2) {
+  return DEER_SPOTS.some((d) => {
+    const dx = PATH_JS(d.z) + d.side * d.off;
+    if (Math.hypot(x - dx, z - d.z) < pad) return true;
+    // keep a low sightline open from the trail, a little before the deer, out to it
+    const ax = PATH_JS(d.z + 20),
+      az = d.z + 20;
+    const vx = dx - ax,
+      vz = d.z - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+    return Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < pad * 0.8;
+  });
+}
+
+export function inClearing(x: number, z: number, pad = 0) {
+  const cx = PATH_JS(CLEARING.z);
+  return Math.hypot(x - cx, (z - CLEARING.z) * 0.85) < CLEARING.r + pad;
+}
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** 0 broadleaf, 1 aspen, 2 pine */
+export type Species = 0 | 1 | 2;
+
+/** Aspen groves come in patches; pines take over as the trail goes deeper. */
+export function aspenChance(z: number) {
+  const grove = Math.max(1 - Math.abs(z + 42) / 24, 1 - Math.abs(z + 114) / 15, 1 - Math.abs(z + 158) / 12, 0);
+  return 0.06 + 0.82 * smooth(0, 0.35, grove);
+}
+export function pineChance(z: number) {
+  return 0.12 + 0.55 * smooth(-60, -145, z);
+}
+
+export interface TrunkSpot {
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+  seed: number;
+  off: number;
+  species: Species;
+}
+const layoutCache = new Map<number, TrunkSpot[]>();
+
+export function trunkLayout(count: number): TrunkSpot[] {
+  const hit = layoutCache.get(count);
+  if (hit) return hit;
+  const r = rng(42);
+  const out: TrunkSpot[] = [];
+  let guard = 0;
+  while (out.length < count && guard++ < count * 30) {
+    const z = 6 - r() * 250;
+    const side = r() < 0.5 ? -1 : 1;
+    const u = r();
+    const species: Species = u < aspenChance(z) ? 1 : r() < pineChance(z) ? 2 : 0;
+    const big = species === 0 && r() < 0.14;
+    const radius =
+      species === 1 ? 0.15 + r() * 0.15 : species === 2 ? 0.3 + r() * 0.36 : (big ? 0.85 : 0.3) + r() * (big ? 0.55 : 0.42);
+    const spread = species === 1 ? 26 : 60;
+    const off = 2.2 + radius * 2.6 + Math.pow(r(), species === 1 ? 1.25 : 1.6) * spread;
+    const x = PATH_JS(z) + side * off;
+    const keep = species === 2 ? 2.6 : 1.8;
+    if (Math.abs(x - PATH_JS(z + 3)) < keep + radius * 2.4 || Math.abs(x - PATH_JS(z - 3)) < keep + radius * 2.4) continue;
+    if (inClearing(x, z, 2)) continue;
+    if (nearDeer(x, z, 4.5 + radius * 3)) continue;
+    const height = species === 1 ? 20 + r() * 12 : species === 2 ? 28 + r() * 18 : 40 + r() * 20;
+    out.push({ x, z, radius, height, seed: r(), off, species });
+  }
+  layoutCache.set(count, out);
+  return out;
+}
+
+export interface BranchSpot { sx: number; sy: number; sz: number; ex: number; ey: number; ez: number; r0: number; seed: number }
+export interface Tuft { x: number; y: number; z: number; s: number; seed: number; species: Species }
+const branchCache = new Map<number, { branches: BranchSpot[]; tufts: Tuft[] }>();
+
+/** Branches for the nearer trees, and the leafy clusters they carry. */
+export function branchLayout(trunkCount: number) {
+  const hit = branchCache.get(trunkCount);
+  if (hit) return hit;
+  const r = rng(808);
+  const branches: BranchSpot[] = [];
+  const tufts: Tuft[] = [];
+  for (const t of trunkLayout(trunkCount)) {
+    if (t.species === 2) continue; // pines carry their own tiers of needles
+    if (t.off > 44) continue;
+    const near = t.off < 18;
+    const aspen = t.species === 1;
+    const n = aspen ? 1 + Math.floor(r() * 2) : near ? 1 + Math.floor(r() * 2.6) : Math.floor(r() * 1.8);
+    for (let k = 0; k < n; k++) {
+      const h = aspen ? t.height * (0.5 + r() * 0.35) : 5 + r() * 14;
+      const az = r() * Math.PI * 2;
+      const elv = aspen ? 0.75 + r() * 0.45 : 0.55 + r() * 0.5;
+      const len = aspen ? 1.2 + r() * 1.6 : (1.8 + r() * 3.2) * (0.8 + t.radius * 0.5);
+      const rad = t.radius * (1 - 0.5 * (h / t.height)) * 0.92;
+      const dx = Math.cos(az) * Math.cos(elv),
+        dy = Math.sin(elv),
+        dz = Math.sin(az) * Math.cos(elv);
+      const sx = t.x + Math.cos(az) * rad,
+        sz = t.z + Math.sin(az) * rad;
+      const ex = sx + dx * len,
+        ey = h + dy * len,
+        ez = sz + dz * len;
+      if (ey < 6 && Math.abs(ex - PATH_JS(ez)) < 2.6) continue;
+      branches.push({ sx, sy: h, sz, ex, ey, ez, r0: aspen ? 0.05 : 0.07 + t.radius * 0.11, seed: r() });
+      tufts.push({ x: ex, y: ey + 0.2, z: ez, s: aspen ? 2.2 + r() * 1.6 : 3.6 + r() * 3.4, seed: r(), species: t.species });
+      if (r() < 0.7)
+        tufts.push({
+          x: sx + dx * len * 0.55,
+          y: h + dy * len * 0.55 + 0.2,
+          z: sz + dz * len * 0.55,
+          s: aspen ? 1.6 + r() * 1.2 : 2.2 + r() * 2.2,
+          seed: r(),
+          species: t.species,
+        });
+    }
+    if (aspen) {
+      // a slim, airy crown of quaking leaves
+      const m = 3 + Math.floor(r() * 3);
+      for (let k = 0; k < m; k++) {
+        const a = r() * Math.PI * 2;
+        const d = 0.4 + r() * 1.3;
+        tufts.push({
+          x: t.x + Math.cos(a) * d,
+          y: t.height * (0.72 + r() * 0.26),
+          z: t.z + Math.sin(a) * d,
+          s: 2.4 + r() * 2.2,
+          seed: r(),
+          species: 1,
+        });
+      }
+    } else if (near && r() < 0.55) {
+      const m = 1 + Math.floor(r() * 2);
+      for (let k = 0; k < m; k++) {
+        const az = r() * Math.PI * 2;
+        const x = t.x + Math.cos(az) * (t.radius + 0.6);
+        const z = t.z + Math.sin(az) * (t.radius + 0.6);
+        if (Math.abs(x - PATH_JS(z)) < 2.4) continue;
+        tufts.push({ x, y: 2.2 + r() * 3.2, z, s: 1.5 + r() * 1.4, seed: r(), species: 0 });
+      }
+    }
+  }
+  const out = { branches, tufts };
+  branchCache.set(trunkCount, out);
+  return out;
+}
+
+/** Depth along the trail, 0 at the treeline, 1 at the clearing. */
+export function depthAt(z: number) {
+  return Math.min(1, Math.max(0, (START_Z - z) / (START_Z - CLEARING.z)));
+}

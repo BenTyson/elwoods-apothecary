@@ -20,6 +20,8 @@ interface WoodsState {
   mapOpen: boolean;
   sound: boolean;
   timeOverride: TimeOfDay | null;
+  /** The light on the opening walk, which passes from dawn to night as you go deeper. */
+  walkTime: TimeOfDay | null;
   lastAdded: { slug: string; at: number } | null;
   add: (kind: ItemKind, slug: string) => void;
   setQty: (kind: ItemKind, slug: string, qty: number) => void;
@@ -27,6 +29,7 @@ interface WoodsState {
   setMapOpen: (open: boolean) => void;
   toggleSound: () => void;
   setTimeOverride: (t: TimeOfDay | null) => void;
+  setWalkTime: (t: TimeOfDay | null) => void;
 }
 
 export const useWoods = create<WoodsState>()(
@@ -37,6 +40,7 @@ export const useWoods = create<WoodsState>()(
       mapOpen: false,
       sound: false,
       timeOverride: null,
+      walkTime: null,
       lastAdded: null,
       add: (kind, slug) =>
         set((s) => {
@@ -57,6 +61,7 @@ export const useWoods = create<WoodsState>()(
       setMapOpen: (mapOpen) => set({ mapOpen, basketOpen: false }),
       toggleSound: () => set((s) => ({ sound: !s.sound })),
       setTimeOverride: (timeOverride) => set({ timeOverride }),
+      setWalkTime: (walkTime) => set({ walkTime }),
     }),
     {
       name: 'elwoods-basket',
@@ -85,4 +90,12 @@ export function timeFromClock(date = new Date()): TimeOfDay {
 export function isWinter(date = new Date()) {
   const m = date.getMonth();
   return m === 11 || m <= 1;
+}
+
+/** The nearest named time of day at walk progress p, for the soundscape. */
+export function timeAtDepth(p: number): TimeOfDay {
+  if (p < 0.12) return 'dawn';
+  if (p < 0.48) return 'day';
+  if (p < 0.66) return 'dusk';
+  return 'night';
 }

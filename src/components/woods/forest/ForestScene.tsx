@@ -4,31 +4,14 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
-import { palettes, toLive, lerpLive, type LivePalette } from './palettes';
+import { palettes, toLive, lerpLiveArc, type LivePalette } from './palettes';
 import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
-import type { TimeOfDay } from '@/lib/woods-store';
-
-export const START_Z = 15;
-export const END_Z = -150;
-const CLEARING = { z: -168, r: 17 };
-
-type Shared = ReturnType<typeof makeShared>;
-
-function makeShared(live: LivePalette) {
-  return {
-    uTime: { value: 0 },
-    uFogColor: { value: live.fog },
-    uSunColor: { value: live.sun },
-    uSunDir: { value: new THREE.Vector3(0, 0.1, -1).normalize() },
-    uFogDensity: { value: live.fogDensity },
-    uAmbient: { value: live.ambient },
-    uWinter: { value: 0 },
-  };
-}
+import { Butterflies, Deer, Flowers, Pines, Stones, nearDeer } from './flora';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+export { START_Z, END_Z };
 
 export interface ForestProps {
   progress: React.MutableRefObject<number>;
-  time: TimeOfDay;
   winter: boolean;
   quality?: 'high' | 'low';
 }
@@ -48,11 +31,9 @@ export default function ForestCanvas(props: ForestProps) {
   );
 }
 
-function Forest({ progress, time, winter, quality = 'high' }: ForestProps) {
-  const live = useMemo(() => toLive(palettes[time]), []); // eslint-disable-line react-hooks/exhaustive-deps
+function Forest({ progress, winter, quality = 'high' }: ForestProps) {
+  const live = useMemo(() => toLive(palettes.dawn), []);
   const shared = useMemo(() => makeShared(live), [live]);
-  const targetTime = useRef(time);
-  targetTime.current = time;
   const scale = quality === 'low' ? 0.55 : 1;
 
   useEffect(() => {
@@ -61,7 +42,7 @@ function Forest({ progress, time, winter, quality = 'high' }: ForestProps) {
 
   return (
     <>
-      <Driver live={live} shared={shared} targetTime={targetTime} progress={progress} />
+      <Driver live={live} shared={shared} progress={progress} />
       <Sky live={live} shared={shared} />
       <Ground live={live} shared={shared} />
       <Trunks live={live} shared={shared} count={Math.round(1100 * scale)} />
@@ -71,6 +52,11 @@ function Forest({ progress, time, winter, quality = 'high' }: ForestProps) {
       <Foliage live={live} shared={shared} layer="shrub" count={Math.round(1500 * scale)} />
       <Ferns live={live} shared={shared} count={Math.round(4200 * scale)} />
       <Ferns live={live} shared={shared} count={Math.round(7000 * scale)} grass />
+      <Pines live={live} shared={shared} trunks={Math.round(1100 * scale)} />
+      <Flowers live={live} shared={shared} count={Math.round(5200 * scale)} />
+      <Stones live={live} shared={shared} count={Math.round(240 * scale)} />
+      <Deer live={live} shared={shared} />
+      <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
       <Mist live={live} shared={shared} />
       <Shafts live={live} shared={shared} />
@@ -89,12 +75,10 @@ function Forest({ progress, time, winter, quality = 'high' }: ForestProps) {
 function Driver({
   live,
   shared,
-  targetTime,
   progress,
 }: {
   live: LivePalette;
   shared: Shared;
-  targetTime: React.MutableRefObject<TimeOfDay>;
   progress: React.MutableRefObject<number>;
 }) {
   const { camera, gl, scene } = useThree();
@@ -117,13 +101,17 @@ function Driver({
   const stride = useRef(0);
   const roll = useRef(0);
   const smoothLook = useRef<THREE.Vector3 | null>(null);
+  const first = useRef(true);
 
   useFrame((state, dt) => {
     const d = Math.min(dt, 0.05);
     const now = state.clock.elapsedTime;
     shared.uTime.value = now;
-    lerpLive(live, palettes[targetTime.current], 1 - Math.exp(-d * 1.6));
+    // the light follows how deep you are: the day passes as you walk in
+    lerpLiveArc(live, p.current, first.current ? 1 : 1 - Math.exp(-d * 3));
+    first.current = false;
     shared.uFogDensity.value = live.fogDensity;
+    shared.uMagic.value = live.magic;
     const el = THREE.MathUtils.degToRad(live.sunElevation);
     shared.uSunDir.value.set(0.12, Math.sin(el), -Math.cos(el)).normalize();
     bg.copy(live.fog);
@@ -212,8 +200,21 @@ function Sky({ live, shared }: { live: LivePalette; shared: Shared }) {
             // stars
             vec2 g = vec2(atan(d.z, d.x) * 120.0, d.y * 160.0);
             float h = hash21(floor(g));
-            float star = step(0.992, h) * smoothstep(0.05, 0.4, y) * (0.6 + 0.4 * sin(uTime * 2.0 + h * 40.0));
+            // a small soft point somewhere in its cell, never the whole square cell
+            vec2 sp = fract(g) - 0.5 - (vec2(hash21(floor(g) + 4.3), hash21(floor(g) + 8.9)) - 0.5) * 0.5;
+            float pt = smoothstep(0.2, 0.04, length(sp));
+            float star = step(0.992, h) * pt * smoothstep(0.05, 0.4, y) * (0.6 + 0.4 * sin(uTime * 2.0 + h * 40.0));
             col += vec3(0.85, 0.92, 1.0) * star * uStars;
+            // an aurora drifting over the clearing, deep in the night
+            if (uMagic > 0.001) {
+              float az = atan(d.z, d.x);
+              float wave = sin(az * 3.0 + uTime * 0.05) * 0.06 + sin(az * 7.0 - uTime * 0.08) * 0.03;
+              float band = smoothstep(0.08, 0.22, y + wave) * smoothstep(0.62, 0.3, y + wave);
+              float rays = sn01(vec2(az * 26.0, uTime * 0.12)) * 0.6 + sn01(vec2(az * 61.0, uTime * 0.2)) * 0.4;
+              float curtain = band * smoothstep(0.25, 0.85, rays) * smoothstep(-0.2, 0.6, sin(az * 2.0 + uTime * 0.03));
+              vec3 aur = mix(vec3(0.2, 1.0, 0.6), vec3(0.55, 0.35, 1.0), smoothstep(0.18, 0.5, y + wave));
+              col += aur * curtain * 0.55 * uMagic;
+            }
             gl_FragColor = vec4(col, 1.0);
           }`,
       }),
@@ -292,6 +293,19 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             snowCol *= uAmbient * 0.85 + 0.38;
             snowCol += uSunColor * (dap * 0.14 * uDapple + sparkle * 0.25);
             col = mix(col, snowCol, snow * uWinter);
+
+            // foxfire: glowing specks that gather in the moss, breathing slowly, deep in the night
+            if (uMagic > 0.001) {
+              vec2 cell = floor(p * 9.0);
+              float h = hash21(cell);
+              vec2 f = fract(p * 9.0) - 0.5 - (vec2(hash21(cell + 3.7), hash21(cell + 9.1)) - 0.5) * 0.6;
+              float dot1 = smoothstep(0.2, 0.0, length(f)) * step(0.8, h);
+              float patchy = smoothstep(0.36, 0.62, n) * (1.0 - pathMask * 0.85);
+              float breathe = 0.55 + 0.45 * sin(uTime * (0.6 + h * 0.9) + h * 40.0);
+              vec3 glowCol = mix(vec3(0.25, 1.0, 0.78), vec3(0.55, 0.75, 1.0), step(0.95, h));
+              float halo = smoothstep(0.55, 0.9, fbm(p * 0.35 + 5.0)) * patchy * 0.08;
+              col += glowCol * (dot1 * patchy * breathe * 1.6 + halo) * uMagic * (1.0 - snow * uWinter * 0.25);
+            }
             gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
           }`,
       }),
@@ -311,47 +325,17 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
 /* Placement helpers                                                         */
 /* ------------------------------------------------------------------------ */
 
-function inClearing(x: number, z: number, pad = 0) {
-  const cx = PATH_JS(CLEARING.z);
-  return Math.hypot(x - cx, (z - CLEARING.z) * 0.85) < CLEARING.r + pad;
-}
-
-export interface TrunkSpot { x: number; z: number; radius: number; height: number; seed: number; off: number }
-const layoutCache = new Map<number, TrunkSpot[]>();
-/** Deterministic tree placement, shared by trunks, branches and the foliage on them. */
-function trunkLayout(count: number): TrunkSpot[] {
-  const hit = layoutCache.get(count);
-  if (hit) return hit;
-  const r = rng(42);
-  const out: TrunkSpot[] = [];
-  let guard = 0;
-  while (out.length < count && guard++ < count * 30) {
-    const z = 6 - r() * 250;
-    const side = r() < 0.5 ? -1 : 1;
-    const big = r() < 0.12;
-    const radius = (big ? 0.85 : 0.3) + r() * (big ? 0.55 : 0.42);
-    const off = 2.2 + radius * 2.6 + Math.pow(r(), 1.6) * 60;
-    const x = PATH_JS(z) + side * off;
-    if (Math.abs(x - PATH_JS(z + 3)) < 1.8 + radius * 2.4 || Math.abs(x - PATH_JS(z - 3)) < 1.8 + radius * 2.4) continue;
-    if (inClearing(x, z, 2)) continue;
-    const height = 40 + r() * 20;
-    r(); // rotation, kept for a stable sequence
-    out.push({ x, z, radius, height, seed: r(), off });
-  }
-  layoutCache.set(count, out);
-  return out;
-}
-
 /* ------------------------------------------------------------------------ */
 /* Tree trunks                                                               */
 /* ------------------------------------------------------------------------ */
 
 function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; count: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const { geometry, seeds } = useMemo(() => {
+  const { geometry, seeds, species } = useMemo(() => {
     const geo = new THREE.CylinderGeometry(1, 1, 1, 12, 24, true);
     const seeds = new Float32Array(count);
-    return { geometry: geo, seeds };
+    const species = new Float32Array(count);
+    return { geometry: geo, seeds, species };
   }, [count]);
 
   const mat = useMemo(
@@ -365,9 +349,10 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
           uRim: { value: 1 },
         },
         vertexShader: /* glsl */ `
-          attribute float aSeed;
-          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng;
+          attribute float aSeed; attribute float aSpecies;
+          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng; varying float vSpecies;
           void main() {
+            vSpecies = aSpecies;
             vec3 p = position;
             float h = p.y + 0.5;
             float sx = length(instanceMatrix[0].xyz);
@@ -378,6 +363,8 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
             float ang = atan(p.z, p.x);
             // buttress roots
             flare += 0.35 * exp(-hm / 0.5) * pow(abs(sin(ang * 2.5 + aSeed * 9.0)), 3.0);
+            flare = mix(flare, 1.0 + 0.35 * exp(-hm / 0.6), step(0.5, aSpecies) * step(aSpecies, 1.5)); // aspens barely flare
+            taper = mix(taper, 1.0 - 0.75 * h, step(1.5, aSpecies)); // pines taper to a point
             p.xz *= flare * taper;
             vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
             float lean = (aSeed - 0.5) * 0.05;
@@ -392,7 +379,7 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
         fragmentShader: /* glsl */ `
           ${common}
           uniform vec3 uTrunk; uniform vec3 uMoss; uniform float uRim; uniform vec3 uLeaf;
-          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng;
+          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng; varying float vSpecies;
           void main() {
             float a = vAng;
             float warp = sn01(vec2(a * 2.0 + vSeed * 31.0, vWorld.y * 0.08)) * 3.0;
@@ -411,7 +398,25 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
             float ivyShape = sn01(vec2(a * 2.2 + vSeed * 19.0, vWorld.y * 0.22)) + (sn01(vec2(a * 9.0, vWorld.y * 1.6 + vSeed * 5.0)) - 0.5) * 0.5;
             float ivy = ivyOn * smoothstep(0.55, 0.62, ivyShape) * smoothstep(16.0, 3.0, vWorld.y + fine * 4.0);
             float leafy = sn01(vec2(a * 30.0 + vSeed, vWorld.y * 5.0));
-            base = mix(base, uLeaf * (0.55 + 0.75 * leafy), ivy * 0.92);
+            base = mix(base, uLeaf * (0.55 + 0.75 * leafy), ivy * 0.92 * step(vSpecies, 0.5));
+
+            if (vSpecies > 0.5 && vSpecies < 1.5) {
+              // aspen: chalky white bark, dark horizontal lenticels and black eye scars
+              float lent = smoothstep(0.7, 0.86, sn01(vec2(a * 1.6 + vSeed * 9.0, vWorld.y * 11.0))) * smoothstep(0.3, 0.6, sn01(vec2(a * 3.0, vWorld.y * 2.0 + vSeed * 4.0)));
+              float eye = smoothstep(0.83, 0.9, sn01(vec2(a * 1.1 + vSeed * 3.0, vWorld.y * 0.75 + vSeed * 7.0)));
+              vec3 white = vec3(0.86, 0.85, 0.78) * (0.88 + 0.14 * fine) - vec3(0.05, 0.03, 0.0) * plates;
+              white = mix(white, vec3(0.14, 0.13, 0.12), max(lent * 0.75, eye * 0.95));
+              white = mix(white, vec3(0.3, 0.29, 0.26) * (0.8 + 0.4 * fine), smoothstep(1.8, 0.0, vWorld.y + (fine - 0.5)));
+              white = mix(white, uMoss * 0.9, mossy * 0.35);
+              base = white;
+            } else if (vSpecies > 1.5) {
+              // pine: deep cracks between flaking cinnamon plates
+              float pl = sn01(vec2(a * 3.5 + vSeed * 7.0, vWorld.y * 0.55));
+              float crack = smoothstep(0.08, 0.0, abs(sn01(vec2(a * 6.0 + vSeed, vWorld.y * 0.35)) - 0.5));
+              vec3 bark = mix(vec3(0.3, 0.18, 0.12), vec3(0.6, 0.37, 0.24), pl) * (0.8 + 0.3 * fine);
+              base = mix(bark, vec3(0.1, 0.07, 0.05), crack * 0.85);
+              base = mix(base, uMoss * 0.8, mossy * 0.3);
+            }
             // snow caught on the side facing the wind
             float snowy = smoothstep(0.35, 0.9, max(-vN.x, 0.0) * (0.6 + 0.6 * fine)) * uWinter * 0.55 * smoothstep(25.0, 1.0, vWorld.y);
             base = mix(base, vec3(0.86, 0.9, 0.93) * (uAmbient + 0.35), snowy);
@@ -442,11 +447,13 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
       m.compose(new THREE.Vector3(t.x, t.height / 2 - 0.4, t.z), q, new THREE.Vector3(t.radius, t.height, t.radius));
       mesh.setMatrixAt(i, m);
       seeds[i] = t.seed;
+      species[i] = t.species;
     });
     mesh.count = spots.length;
     mesh.instanceMatrix.needsUpdate = true;
     geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
-  }, [count, geometry, seeds]);
+    geometry.setAttribute('aSpecies', new THREE.InstancedBufferAttribute(species, 1));
+  }, [count, geometry, seeds, species]);
 
   useFrame(() => {
     mat.uniforms.uRim.value = live.rim;
@@ -458,58 +465,6 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
 /* ------------------------------------------------------------------------ */
 /* Branches reaching out from the trunks                                     */
 /* ------------------------------------------------------------------------ */
-
-interface BranchSpot { sx: number; sy: number; sz: number; ex: number; ey: number; ez: number; r0: number; seed: number }
-interface Tuft { x: number; y: number; z: number; s: number; seed: number }
-const branchCache = new Map<number, { branches: BranchSpot[]; tufts: Tuft[] }>();
-
-/** Branches for the nearer trees, and the leafy clusters they carry. */
-function branchLayout(trunkCount: number) {
-  const hit = branchCache.get(trunkCount);
-  if (hit) return hit;
-  const r = rng(808);
-  const branches: BranchSpot[] = [];
-  const tufts: Tuft[] = [];
-  for (const t of trunkLayout(trunkCount)) {
-    if (t.off > 42) continue;
-    const near = t.off < 18;
-    const n = near ? 1 + Math.floor(r() * 2.6) : Math.floor(r() * 1.8);
-    for (let k = 0; k < n; k++) {
-      const h = 5 + r() * 14;
-      const az = r() * Math.PI * 2;
-      const elv = 0.55 + r() * 0.5;
-      const len = (1.8 + r() * 3.2) * (0.8 + t.radius * 0.5);
-      const rad = t.radius * (1 - 0.5 * (h / t.height)) * 0.92;
-      const dx = Math.cos(az) * Math.cos(elv),
-        dy = Math.sin(elv),
-        dz = Math.sin(az) * Math.cos(elv);
-      const sx = t.x + Math.cos(az) * rad,
-        sz = t.z + Math.sin(az) * rad;
-      const ex = sx + dx * len,
-        ey = h + dy * len,
-        ez = sz + dz * len;
-      // keep the walking corridor clear at head height
-      if (ey < 6 && Math.abs(ex - PATH_JS(ez)) < 2.6) continue;
-      branches.push({ sx, sy: h, sz, ex, ey, ez, r0: 0.07 + t.radius * 0.11, seed: r() });
-      tufts.push({ x: ex, y: ey + 0.2, z: ez, s: 3.6 + r() * 3.4, seed: r() });
-      if (r() < 0.7) tufts.push({ x: sx + dx * len * 0.55, y: h + dy * len * 0.55 + 0.2, z: sz + dz * len * 0.55, s: 2.2 + r() * 2.2, seed: r() });
-    }
-    // low leafy shoots on the trunk itself, at eye level
-    if (near && r() < 0.55) {
-      const m = 1 + Math.floor(r() * 2);
-      for (let k = 0; k < m; k++) {
-        const az = r() * Math.PI * 2;
-        const x = t.x + Math.cos(az) * (t.radius + 0.6);
-        const z = t.z + Math.sin(az) * (t.radius + 0.6);
-        if (Math.abs(x - PATH_JS(z)) < 2.4) continue;
-        tufts.push({ x, y: 2.2 + r() * 3.2, z, s: 1.5 + r() * 1.4, seed: r() });
-      }
-    }
-  }
-  const out = { branches, tufts };
-  branchCache.set(trunkCount, out);
-  return out;
-}
 
 function Branches({ live, shared, count }: { live: LivePalette; shared: Shared; count: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
@@ -610,7 +565,7 @@ function Foliage({
       for (const t of tufts.slice(0, count)) {
         if (inClearing(t.x, t.z, 3)) continue;
         off.push(t.x, t.y, t.z, t.s);
-        dat.push(t.seed, t.seed < 0.75 ? 0 : 1, 1.1 + t.seed * 0.4, 0);
+        dat.push(t.seed, t.species === 1 ? 2 : t.seed < 0.75 ? 0 : 1, t.species === 1 ? 0.85 + t.seed * 0.3 : 1.1 + t.seed * 0.4, 0);
       }
     } else {
       let i = 0;
@@ -623,6 +578,7 @@ function Foliage({
         const x = PATH_JS(z) + side * o;
         if (Math.abs(x - PATH_JS(z + 2)) < 1.5 + sz * 0.4) continue;
         if (inClearing(x, z, -1) && r() < 0.8) continue;
+        if (nearDeer(x, z, 3.5 + sz)) continue;
         off.push(x, 0, z, sz);
         dat.push(r(), r() < 0.72 ? 1 : 0, 1.25 + r() * 0.5, 1);
         i++;
@@ -649,18 +605,21 @@ function Foliage({
           uLeafAlt: { value: live.leafAlt },
           uCanopy: { value: live.canopy },
           uDark: { value: layer === 'canopy' ? 0.5 : layer === 'mid' ? 0.12 : 0.0 },
+          uAspen: { value: live.aspen },
+          uAspenAlt: { value: live.aspenAlt },
           uSway: { value: layer === 'canopy' ? 0.55 : layer === 'mid' ? 0.4 : 0.16 },
         },
         vertexShader: /* glsl */ `
           ${common}
           attribute vec4 aOffset; attribute vec4 aData;
           uniform float uSway;
-          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vY;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vY; varying float vAspen;
           void main() {
             vec3 c = aOffset.xyz;
             float s = aOffset.w;
             float anchored = aData.w;
-            vUv = vec2((uv.x * 0.98 + 0.01 + aData.y) * 0.5, uv.y);
+            vUv = vec2((uv.x * 0.98 + 0.01 + aData.y) / 3.0, uv.y);
+            vAspen = step(1.5, aData.y);
             vY = uv.y;
             vec3 toCam = cameraPosition - c;
             vec3 up = anchored > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -673,7 +632,7 @@ function Foliage({
             vec3 w = c + right * q.x * s * aData.z + up * (q.y + anchored * 0.5) * s * (anchored > 0.5 ? 1.0 : 0.85);
             vec2 wd = windAt(c.xz, aData.x * 6.2831);
             float bend = anchored > 0.5 ? uv.y * uv.y : 0.35 + 0.65 * uv.y;
-            w.xz += wd * bend * uSway * (0.5 + s * 0.12);
+            w.xz += wd * bend * uSway * (0.5 + s * 0.12) * (1.0 + vAspen * 0.6);
             w.y += wd.x * bend * uSway * 0.12 * s * (1.0 - anchored);
             vWorld = w;
             vSeed = aData.x;
@@ -682,13 +641,18 @@ function Foliage({
         fragmentShader: /* glsl */ `
           ${common}
           uniform sampler2D uTex; uniform vec3 uLeaf; uniform vec3 uLeafAlt; uniform vec3 uCanopy; uniform float uDark;
-          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vY;
+          uniform vec3 uAspen; uniform vec3 uAspenAlt;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vY; varying float vAspen;
           void main() {
             vec4 t = texture2D(uTex, vUv);
             if (t.a < 0.5) discard;
             float sh = t.r;
             vec3 leaf = mix(uLeaf, uLeafAlt, smoothstep(0.5, 1.0, vSeed) * 0.75 + sh * 0.12);
             leaf = mix(leaf, uCanopy, uDark);
+            // aspens: gold and lime, each leaf quaking on its own stalk
+            vec3 aspen = mix(uAspen, uAspenAlt, smoothstep(0.25, 0.9, vSeed) * 0.85 + t.g * 0.25);
+            float quake = 0.88 + 0.24 * sin(uTime * (5.0 + t.g * 6.0) + t.g * 40.0);
+            leaf = mix(leaf, aspen * quake, vAspen);
             vec3 col = leaf * (0.32 + 1.0 * sh) * (0.85 + 0.3 * fract(vSeed * 7.13));
             col *= uAmbient * 1.35 + 0.3;
             vec3 V = normalize(vWorld - cameraPosition);
@@ -739,6 +703,7 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
       const x = PATH_JS(z) + side * off;
       const clear = inClearing(x, z, -3);
       if (clear && r() < (grass ? 0.5 : 0.85)) continue;
+      if (!grass && nearDeer(x, z, 3.2)) continue;
       const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;
@@ -1212,6 +1177,9 @@ function Particles({
               : kind === 'fireflies'
               ? `float blink = smoothstep(0.55, 1.0, sin(uTime * (0.9 + vSeed) + vSeed * 50.0) * 0.5 + 0.5);
                  vec3 col = mix(vec3(1.0, 0.82, 0.38), vec3(0.75, 1.0, 0.5), vSeed);
+                 // deep in the night some of them burn blue-green, some violet
+                 vec3 magicCol = mix(vec3(0.35, 1.0, 0.85), vec3(0.7, 0.55, 1.0), step(0.7, fract(vSeed * 7.3)));
+                 col = mix(col, magicCol, uMagic * step(0.45, fract(vSeed * 13.1)));
                  gl_FragColor = vec4(col * a * blink * vFade * 1.4 * uAmount, 1.0);`
               : `vec3 V = normalize(vWorld - cameraPosition);
                  float lit = 0.35 + pow(max(dot(V, uSunDir), 0.0), 4.0) * 1.6;

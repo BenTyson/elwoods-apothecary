@@ -12,6 +12,7 @@ uniform vec3 uSunDir;
 uniform float uFogDensity;
 uniform vec3 uAmbient;
 uniform float uWinter;
+uniform float uMagic;
 
 float pathX(float z) { return sin(z * 0.045) * 3.2 + sin(z * 0.013 + 1.3) * 5.0; }
 
