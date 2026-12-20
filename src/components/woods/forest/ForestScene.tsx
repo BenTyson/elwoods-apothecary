@@ -8,7 +8,7 @@ import { palettes, toLive, lerpLiveArc, type LivePalette } from './palettes';
 import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
 import { Butterflies, Deer, Flowers, Pines, Stones, nearDeer } from './flora';
 import { Blooms, Webs } from './bloom';
-import { Bird, Fox } from './fauna';
+import { Bird, Fox, HOLD } from './fauna';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
 import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
@@ -131,7 +131,14 @@ function Driver({
 
     // a critically damped spring toward the scroll position: soft starts, soft stops
     const k = 7.5;
-    const accel = (progress.current - p.current) * k * k - vel.current * 2 * k;
+    // pause for a moment while an animal crosses ahead, unless already past it
+    let target = progress.current;
+    for (const hz of [HOLD.fox, HOLD.bird]) {
+      if (hz === null) continue;
+      const ph = (START_Z - hz) / (START_Z - END_Z);
+      if (target > ph && p.current <= ph + 0.003) target = ph;
+    }
+    const accel = (target - p.current) * k * k - vel.current * 2 * k;
     vel.current += accel * d;
     p.current += vel.current * d;
     const t = p.current;

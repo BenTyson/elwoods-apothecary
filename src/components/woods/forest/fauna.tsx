@@ -359,30 +359,67 @@ function spriteMaterial(shared: Shared, tex: THREE.Texture, frames: number) {
   });
 }
 
-/** Tracks one crossing: armed while the walker is behind the trigger, plays once when they pass it. */
+/**
+ * The walker pauses for a moment to watch: while an animal's key moment plays, the camera
+ * will not walk closer than these depths. Read by the camera driver.
+ */
+export const HOLD: { fox: number | null; bird: number | null } = { fox: null, bird: null };
+
+/**
+ * Tracks one crossing. It starts when the walker reaches the trigger and plays in real
+ * time, but never falls behind the walker: if they move quickly, the animation is carried
+ * forward by how far they have come.
+ */
 function useCrossing(triggerZ: number) {
-  return useRef({ armed: true, start: -1, triggerZ });
+  return useRef({ armed: true, t: -1, triggerZ });
+}
+
+/** Piecewise-linear map from distance walked since the trigger to animation time (flat after the last key). */
+function walkTime(s: number, keys: [number, number][]) {
+  if (s <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [s0, t0] = keys[i - 1];
+    const [s1, t1] = keys[i];
+    if (s <= s1) return t0 + ((s - s0) / (s1 - s0)) * (t1 - t0);
+  }
+  return keys[keys.length - 1][1];
+}
+
+function crossingTime(st: { armed: boolean; t: number; triggerZ: number }, camZ: number, dt: number, keys: [number, number][], rearm = 5) {
+  if (camZ > st.triggerZ + rearm) {
+    st.armed = true;
+    st.t = -1;
+  }
+  if (st.armed && camZ < st.triggerZ) {
+    st.armed = false;
+    st.t = 0;
+  }
+  if (st.t < 0) return -1;
+  st.t = Math.max(st.t + Math.min(dt, 0.1), walkTime(st.triggerZ - camZ, keys));
+  return st.t;
 }
 
 export function Fox({ shared }: { live: LivePalette; shared: Shared }) {
   const tex = useMemo(() => makeFoxSheet(), []);
   const mat = useMemo(() => spriteMaterial(shared, tex, FOX_FRAMES), [shared, tex]);
   const geo = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), []);
-  const st = useCrossing(FOX_RUN.z + 8.5);
-  useFrame(({ camera, clock }) => {
+  const AHEAD = 18;
+  const st = useCrossing(FOX_RUN.z + AHEAD);
+  const T1 = 2.9, // trot in to the middle of the trail
+    T2 = 0.9, // stop, alert
+    T3 = 1.6, // look at the walker
+    T4 = 3.0; // trot on
+  // however fast you walk, it has reached the trail by the time you are 8 m out
+  const keys: [number, number][] = [
+    [0, 0],
+    [AHEAD - 8, T1],
+  ];
+  useFrame(({ camera, clock }, dt) => {
     const now = clock.elapsedTime;
-    const s = st.current;
-    if (camera.position.z > s.triggerZ + 6) s.armed = true;
-    if (s.armed && camera.position.z < s.triggerZ && camera.position.z > FOX_RUN.z + 3) {
-      s.armed = false;
-      s.start = now;
-    }
-    const t = s.start < 0 ? -1 : now - s.start;
-    const T1 = 2.9, // trot in to the middle of the trail
-      T2 = 1.0, // stop, alert
-      T3 = 1.5, // look at the walker
-      T4 = 3.0; // trot on
-    if (t < 0 || t > T1 + T2 + T3 + T4 || camera.position.z < FOX_RUN.z + 1.5) {
+    const t = crossingTime(st.current, camera.position.z, dt, keys);
+    // you stop about 6 m away while it looks at you
+    HOLD.fox = t >= 0 && t < T1 + T2 + T3 ? FOX_RUN.z + 6 : null;
+    if (t < 0 || t > T1 + T2 + T3 + T4 || camera.position.z < FOX_RUN.z + 1.2) {
       mat.uniforms.uFade.value = 0;
       return;
     }
@@ -394,7 +431,7 @@ export function Fox({ shared }: { live: LivePalette; shared: Shared }) {
     if (t < T1) {
       const u = t / T1;
       x = px - span + span * (u * 0.92 + 0.08 * Math.sin(u * Math.PI * 0.5));
-      frame = Math.floor((t * 11) % 6);
+      frame = Math.floor((now * 11) % 6);
     } else if (t < T1 + T2) {
       x = px;
       frame = 6;
@@ -404,14 +441,14 @@ export function Fox({ shared }: { live: LivePalette; shared: Shared }) {
     } else {
       const u = (t - T1 - T2 - T3) / T4;
       x = px + span * u;
-      frame = Math.floor((t * 11) % 6);
+      frame = Math.floor((now * 11) % 6);
     }
     mat.uniforms.uFrame.value = frame;
     mat.uniforms.uFlip.value = -1;
     mat.uniforms.uPos.value.set(x, 0, z);
-    mat.uniforms.uSize.value.set(1.6, 1.0);
+    mat.uniforms.uSize.value.set(1.8, 1.12);
     const total = T1 + T2 + T3 + T4;
-    mat.uniforms.uFade.value = Math.min(1, t / 0.4, (total - t) / 0.5);
+    mat.uniforms.uFade.value = Math.min(1, t / 0.3, (total - t) / 0.5);
   });
   return <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />;
 }
@@ -420,36 +457,39 @@ export function Bird({ shared }: { live: LivePalette; shared: Shared }) {
   const tex = useMemo(() => makeBirdSheet(), []);
   const mat = useMemo(() => spriteMaterial(shared, tex, BIRD_FRAMES), [shared, tex]);
   const geo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
-  const st = useCrossing(-30);
-  useFrame(({ camera, clock }) => {
+  const TRIGGER = -24;
+  const CROSS = -38; // where it crosses the trail
+  const st = useCrossing(TRIGGER);
+  const D = 4.2;
+  // it is coming in over the trail by the time you are 8 m from where it crosses
+  const keys: [number, number][] = [
+    [0, 0],
+    [TRIGGER - CROSS - 8, D * 0.35],
+  ];
+  useFrame(({ camera, clock }, dt) => {
     const now = clock.elapsedTime;
-    const s = st.current;
-    if (camera.position.z > s.triggerZ + 6) s.armed = true;
-    if (s.armed && camera.position.z < s.triggerZ) {
-      s.armed = false;
-      s.start = now;
-    }
-    const t = s.start < 0 ? -1 : now - s.start;
-    const D = 3.6;
-    if (t < 0 || t > D) {
+    const t = crossingTime(st.current, camera.position.z, dt, keys);
+    // a short beat to watch it pass over the trail
+    HOLD.bird = t >= 0 && t < D * 0.75 ? CROSS + 6 : null;
+    if (t < 0 || t > D || camera.position.z < CROSS + 1) {
       mat.uniforms.uFade.value = 0;
       return;
     }
     const u = t / D;
-    // swoops in from the right, dips over the trail, and climbs away into the trees
-    const z = s.triggerZ - 6.5 - u * 2.5;
+    // swoops in from the right, dips low over the trail (under the words on screen), and climbs away into the trees
+    const z = CROSS + 1 - u * 2;
     const px = PATH_JS(z);
-    const x = px + 10 - u * 20;
-    const y = 3.0 - Math.sin(u * Math.PI) * 1.0 + u * 0.9;
+    const x = px + 9 - u * 18;
+    const y = 2.6 - Math.sin(u * Math.PI) * 2.0 + u * 1.0;
     // bounding flight: a burst of wingbeats, then a short glide with wings tucked
-    const cyc = (t * 1.6) % 1;
+    const cyc = (now * 1.6) % 1;
     let frame: number;
-    if (cyc < 0.62) frame = [0, 1, 2, 3, 2, 1][Math.floor((t * 22) % 6)];
+    if (cyc < 0.62) frame = [0, 1, 2, 3, 2, 1][Math.floor((now * 22) % 6)];
     else frame = 4;
     mat.uniforms.uFrame.value = frame;
     mat.uniforms.uFlip.value = 1;
     mat.uniforms.uPos.value.set(x, y, z);
-    mat.uniforms.uSize.value.set(1.25, 0.94);
+    mat.uniforms.uSize.value.set(1.9, 1.42);
     mat.uniforms.uFade.value = Math.min(1, t / 0.25, (D - t) / 0.3);
   });
   return <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />;
