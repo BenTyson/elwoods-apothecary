@@ -38,6 +38,10 @@ export function Threshold() {
   const [entered, setEntered] = useState(false);
   const [quality, setQuality] = useState<'high' | 'low'>('high');
   const [clearingOn, setClearingOn] = useState(false);
+  // when the clearing appeared (0 while it is not showing), read by the gate at the end of the trail
+  const clearingAt = useRef(0);
+  // whether the visitor has scrolled on past the clearing, and how far they have pushed
+  const gate = useRef({ released: false, push: 0 });
 
   useEffect(() => {
     const small = window.matchMedia('(max-width: 768px)').matches;
@@ -73,6 +77,15 @@ export function Threshold() {
         const creek = Math.abs(p - 0.776) < 0.07;
         if (useWoods.getState().walkCreek !== creek) useWoods.getState().setWalkCreek(creek);
         const on = p > 0.88;
+        if (on && !clearingAt.current) clearingAt.current = performance.now();
+        if (!on) {
+          clearingAt.current = 0;
+          gate.current = { released: false, push: 0 };
+        }
+        // held in the clearing: a fling or the scrollbar carried the page past, so bring it back
+        if (on && !gate.current.released && rect.bottom < window.innerHeight - 1) {
+          window.scrollTo({ top: el.offsetTop + total, behavior: 'instant' });
+        }
         setClearingOn((prev) => (prev !== on ? on : prev));
       }
       const y = window.scrollY;
@@ -126,6 +139,77 @@ export function Threshold() {
       events.forEach((e) => window.removeEventListener(e, stop));
     };
   }, [entered, ready]);
+
+  // The end of the trail holds you in the clearing. The page will not scroll on past it
+  // until the four portals have fully grown in, and then only once you keep scrolling with
+  // intent, so a quick fling down the trail lands you in the clearing instead of past it.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const SETTLE_MS = 2800; // the portals' vines finish climbing at about 2.5 s
+    let touchY = 0;
+    // a push only counts toward moving on if it is a fresh gesture begun after the portals
+    // are in, not the tail of the fling that brought you here
+    let lastPush = 0;
+    let freshGesture = false;
+    const endY = () => el.offsetTop + el.offsetHeight - window.innerHeight;
+    const settled = () => clearingAt.current > 0 && performance.now() - clearingAt.current > SETTLE_MS;
+    // a push down of this many pixels: should it be held back?
+    const hold = (amount: number) => {
+      const g = gate.current;
+      if (!clearingAt.current || g.released || amount <= 0) return false;
+      const end = endY();
+      if (window.scrollY + amount <= end) return false;
+      // this push would carry the page past the clearing: stop it at the end of the trail
+      if (window.scrollY < end - 1) {
+        window.scrollTo({ top: end, behavior: 'instant' });
+        return true;
+      }
+      const now = performance.now();
+      if (now - lastPush > 350) freshGesture = settled();
+      lastPush = now;
+      if (freshGesture) {
+        g.push += amount;
+        if (g.push > window.innerHeight * 0.45) {
+          g.released = true;
+          return false;
+        }
+      }
+      return true;
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (hold(e.deltaY * (e.deltaMode === 1 ? 32 : 1))) e.preventDefault();
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      touchY = e.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const y = e.touches[0]?.clientY ?? touchY;
+      const dy = touchY - y;
+      touchY = y;
+      if (hold(dy * 2) && e.cancelable) e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!['ArrowDown', 'PageDown', 'End', ' '].includes(e.key)) return;
+      if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable]')) return;
+      if (hold(window.innerHeight * 0.9)) e.preventDefault();
+    };
+    const onScroll = () => {
+      if (clearingAt.current && !gate.current.released && window.scrollY > endY() + 1) window.scrollTo({ top: endY(), behavior: 'instant' });
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
 
   const skip = () => {
     const el = wrap.current;
