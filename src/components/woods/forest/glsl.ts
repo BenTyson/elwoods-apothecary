@@ -57,6 +57,18 @@ float fbm(vec2 p) {
 }
 float sn01(vec2 p) { return snoise(p) * 0.5 + 0.5; }
 
+// Wind: slow gusts that roll across the forest floor, plus a constant flutter.
+float gust(vec2 p) {
+  float g = sn01(p * 0.018 + vec2(-uTime * 0.085, uTime * 0.021));
+  return smoothstep(0.32, 0.88, g);
+}
+vec2 windAt(vec2 p, float phase) {
+  float g = gust(p);
+  float amp = 0.3 + 0.9 * g;
+  float flutter = sin(uTime * 1.05 + phase) * 0.55 + sin(uTime * 2.3 + phase * 1.7) * 0.25;
+  return vec2(0.45 * g + flutter * 0.5, cos(uTime * 0.8 + phase * 1.3) * 0.35) * amp;
+}
+
 vec3 fogColorFor(vec3 dir) {
   float s = pow(max(dot(dir, uSunDir), 0.0), 5.0);
   float s2 = pow(max(dot(dir, uSunDir), 0.0), 40.0);

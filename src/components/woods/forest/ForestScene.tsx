@@ -5,7 +5,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import { palettes, toLive, lerpLive, type LivePalette } from './palettes';
-import { makeDotTexture, makeFernTexture, makeLeafTexture, rng } from './textures';
+import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
 import type { TimeOfDay } from '@/lib/woods-store';
 
 export const START_Z = 15;
@@ -65,13 +65,19 @@ function Forest({ progress, time, winter, quality = 'high' }: ForestProps) {
       <Sky live={live} shared={shared} />
       <Ground live={live} shared={shared} />
       <Trunks live={live} shared={shared} count={Math.round(1100 * scale)} />
-      <Canopy live={live} shared={shared} count={Math.round(520 * scale)} />
+      <Branches live={live} shared={shared} count={Math.round(1100 * scale)} />
+      <Foliage live={live} shared={shared} layer="canopy" count={Math.round(760 * scale)} />
+      <Foliage live={live} shared={shared} layer="mid" count={Math.round(4000 * scale)} trunks={Math.round(1100 * scale)} />
+      <Foliage live={live} shared={shared} layer="shrub" count={Math.round(1500 * scale)} />
       <Ferns live={live} shared={shared} count={Math.round(4200 * scale)} />
+      <Ferns live={live} shared={shared} count={Math.round(7000 * scale)} grass />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
+      <Mist live={live} shared={shared} />
       <Shafts live={live} shared={shared} />
       <Particles live={live} shared={shared} kind="motes" count={Math.round(900 * scale)} />
+      <Particles live={live} shared={shared} kind="leaves" count={Math.round(320 * scale)} />
       <Particles live={live} shared={shared} kind="fireflies" count={Math.round(260 * scale)} />
-      {winter && <Particles live={live} shared={shared} kind="snow" count={Math.round(3200 * scale)} />}
+      {winter && <Particles live={live} shared={shared} kind="snow" count={Math.round(2600 * scale)} />}
     </>
   );
 }
@@ -107,10 +113,15 @@ function Driver({
   }, []);
 
   const sway = useRef({ x: 0, y: 0 });
+  const vel = useRef(0);
+  const stride = useRef(0);
+  const roll = useRef(0);
+  const smoothLook = useRef<THREE.Vector3 | null>(null);
 
   useFrame((state, dt) => {
     const d = Math.min(dt, 0.05);
-    shared.uTime.value = state.clock.elapsedTime;
+    const now = state.clock.elapsedTime;
+    shared.uTime.value = now;
     lerpLive(live, palettes[targetTime.current], 1 - Math.exp(-d * 1.6));
     shared.uFogDensity.value = live.fogDensity;
     const el = THREE.MathUtils.degToRad(live.sunElevation);
@@ -118,23 +129,44 @@ function Driver({
     bg.copy(live.fog);
     scene.background = bg;
 
-    // ease progress for a gliding walk
-    p.current += (progress.current - p.current) * (1 - Math.exp(-d * 2.4));
+    // a critically damped spring toward the scroll position: soft starts, soft stops
+    const k = 7.5;
+    const accel = (progress.current - p.current) * k * k - vel.current * 2 * k;
+    vel.current += accel * d;
+    p.current += vel.current * d;
     const t = p.current;
     const z = THREE.MathUtils.lerp(START_Z, END_Z, t);
-    const bob = Math.sin(z * 1.35) * 0.035 * Math.min(1, Math.abs(progress.current - p.current) * 40);
-    camera.position.set(PATH_JS(z), 1.7 + bob, z);
+    const speed = Math.min(1, Math.abs(vel.current) * 9); // 0 standing, 1 walking briskly
 
-    sway.current.x += (pointer.current.x - sway.current.x) * (1 - Math.exp(-d * 2));
-    sway.current.y += (pointer.current.y - sway.current.y) * (1 - Math.exp(-d * 2));
-    const ahead = z - 9;
-    const idle = Math.sin(state.clock.elapsedTime * 0.25) * 0.25;
+    // footsteps: a gentle rise and fall, a little side to side
+    stride.current += Math.abs(vel.current * (END_Z - START_Z)) * d * 1.15;
+    const ph = stride.current * Math.PI;
+    const bobY = (Math.abs(Math.sin(ph)) - 0.6) * 0.07 * speed;
+    const bobX = Math.sin(ph) * 0.035 * speed;
+    const breathe = Math.sin(now * 0.6) * 0.018;
+    camera.position.set(PATH_JS(z) + bobX, 1.7 + bobY + breathe, z);
+
+    sway.current.x += (pointer.current.x - sway.current.x) * (1 - Math.exp(-d * 1.6));
+    sway.current.y += (pointer.current.y - sway.current.y) * (1 - Math.exp(-d * 1.6));
+    const ahead = z - 10;
+    const idle = Math.sin(now * 0.21) * 0.35 + Math.sin(now * 0.13 + 1.7) * 0.2;
     look.current.set(
-      PATH_JS(ahead) + sway.current.x * 2.6 + idle,
-      2.4 - sway.current.y * 1.3 + Math.sin(state.clock.elapsedTime * 0.31) * 0.08,
+      PATH_JS(ahead) + sway.current.x * 2.6 + idle * (1 - speed * 0.6),
+      2.5 - sway.current.y * 1.3 + Math.sin(now * 0.31) * 0.1 + (1 - speed) * 0.25,
       ahead
     );
+    // smooth the gaze direction (not the point) so it never trails behind the walker
+    look.current.sub(camera.position);
+    if (!smoothLook.current) smoothLook.current = look.current.clone();
+    smoothLook.current.lerp(look.current, 1 - Math.exp(-d * 3.2));
+    look.current.copy(camera.position).add(smoothLook.current);
     camera.lookAt(look.current);
+
+    // lean softly into the bends of the path
+    const bend = PATH_JS(z - 14) - 2 * PATH_JS(z - 7) + PATH_JS(z);
+    const targetRoll = THREE.MathUtils.clamp(-bend * 0.05, -0.045, 0.045) * (0.35 + speed) + Math.sin(ph * 0.5) * 0.006 * speed;
+    roll.current += (targetRoll - roll.current) * (1 - Math.exp(-d * 2.5));
+    camera.rotateZ(roll.current);
     void gl;
   });
   return null;
@@ -212,6 +244,7 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
           uGround: { value: live.ground },
           uDirt: { value: live.dirt },
           uMoss: { value: live.moss },
+          uLeaf: { value: live.leaf },
           uDapple: { value: 0.5 },
         },
         vertexShader: /* glsl */ `
@@ -223,7 +256,7 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
           }`,
         fragmentShader: /* glsl */ `
           ${common}
-          uniform vec3 uGround; uniform vec3 uDirt; uniform vec3 uMoss; uniform float uDapple;
+          uniform vec3 uGround; uniform vec3 uDirt; uniform vec3 uMoss; uniform float uDapple; uniform vec3 uLeaf;
           varying vec3 vWorld;
           void main() {
             vec2 p = vWorld.xz;
@@ -235,7 +268,10 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             float pathMask = 1.0 - smoothstep(0.7, 1.55, dPath + wob);
             float rut = smoothstep(0.9, 0.1, abs(dPath - 0.42 + (nm - 0.5) * 0.2)) * pathMask; // wheel/foot ruts
 
-            vec3 moss = mix(uGround * 0.6, uMoss * 1.08, smoothstep(0.3, 0.72, n));
+            vec3 moss = mix(uGround * 0.6, uMoss * 1.12, smoothstep(0.28, 0.7, n));
+            // clover and low leaves scattered through the moss
+            float clover = smoothstep(0.62, 0.8, sn01(p * 2.2 + 11.0)) * smoothstep(0.35, 0.6, n);
+            moss = mix(moss, uLeaf * 1.15, clover * 0.55);
             moss *= 0.8 + 0.3 * nm;
             moss = mix(moss, uDirt * 1.05, smoothstep(0.62, 0.85, nf) * 0.4); // leaf litter
             vec3 dirt = uDirt * (0.8 + 0.28 * nf) * (0.92 + 0.16 * nm);
@@ -248,12 +284,12 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             col += uSunColor * dap * 0.2 * uDapple;
 
             // snow: a soft continuous blanket, thinner and trodden on the path
-            float cover = smoothstep(0.18, 0.42, n * 0.6 + nm * 0.4 + 0.12);
+            float cover = smoothstep(0.44, 0.66, n * 0.6 + nm * 0.4 + 0.08);
             float trod = pathMask * (0.55 + 0.35 * smoothstep(0.3, 0.8, nf));
             float snow = cover * (1.0 - trod);
             float sparkle = step(0.985, hash21(floor(p * 60.0))) * 0.6;
             vec3 snowCol = vec3(0.86, 0.9, 0.95) * (0.92 + 0.08 * nf);
-            snowCol *= uAmbient * 0.9 + 0.42;
+            snowCol *= uAmbient * 0.85 + 0.38;
             snowCol += uSunColor * (dap * 0.14 * uDapple + sparkle * 0.25);
             col = mix(col, snowCol, snow * uWinter);
             gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
@@ -280,6 +316,32 @@ function inClearing(x: number, z: number, pad = 0) {
   return Math.hypot(x - cx, (z - CLEARING.z) * 0.85) < CLEARING.r + pad;
 }
 
+export interface TrunkSpot { x: number; z: number; radius: number; height: number; seed: number; off: number }
+const layoutCache = new Map<number, TrunkSpot[]>();
+/** Deterministic tree placement, shared by trunks, branches and the foliage on them. */
+function trunkLayout(count: number): TrunkSpot[] {
+  const hit = layoutCache.get(count);
+  if (hit) return hit;
+  const r = rng(42);
+  const out: TrunkSpot[] = [];
+  let guard = 0;
+  while (out.length < count && guard++ < count * 30) {
+    const z = 6 - r() * 250;
+    const side = r() < 0.5 ? -1 : 1;
+    const big = r() < 0.12;
+    const radius = (big ? 0.85 : 0.3) + r() * (big ? 0.55 : 0.42);
+    const off = 2.2 + radius * 2.6 + Math.pow(r(), 1.6) * 60;
+    const x = PATH_JS(z) + side * off;
+    if (Math.abs(x - PATH_JS(z + 3)) < 1.8 + radius * 2.4 || Math.abs(x - PATH_JS(z - 3)) < 1.8 + radius * 2.4) continue;
+    if (inClearing(x, z, 2)) continue;
+    const height = 40 + r() * 20;
+    r(); // rotation, kept for a stable sequence
+    out.push({ x, z, radius, height, seed: r(), off });
+  }
+  layoutCache.set(count, out);
+  return out;
+}
+
 /* ------------------------------------------------------------------------ */
 /* Tree trunks                                                               */
 /* ------------------------------------------------------------------------ */
@@ -299,6 +361,7 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
           ...shared,
           uTrunk: { value: live.trunk },
           uMoss: { value: live.moss },
+          uLeaf: { value: live.leaf },
           uRim: { value: 1 },
         },
         vertexShader: /* glsl */ `
@@ -328,7 +391,7 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
           }`,
         fragmentShader: /* glsl */ `
           ${common}
-          uniform vec3 uTrunk; uniform vec3 uMoss; uniform float uRim;
+          uniform vec3 uTrunk; uniform vec3 uMoss; uniform float uRim; uniform vec3 uLeaf;
           varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng;
           void main() {
             float a = vAng;
@@ -343,6 +406,12 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
             base = mix(base, uMoss * 1.4 + 0.05, smoothstep(0.78, 0.92, fine * plates * 1.6) * 0.35);
             float mossy = smoothstep(2.8, 0.0, vWorld.y + (fine - 0.5) * 1.8) * (0.45 + 0.55 * max(vN.z, 0.0));
             base = mix(base, uMoss * (0.6 + 0.5 * fine), mossy * 0.75);
+            // ivy climbing some trunks: leafy patches that thin out with height
+            float ivyOn = step(0.45, fract(vSeed * 3.7));
+            float ivyShape = sn01(vec2(a * 2.2 + vSeed * 19.0, vWorld.y * 0.22)) + (sn01(vec2(a * 9.0, vWorld.y * 1.6 + vSeed * 5.0)) - 0.5) * 0.5;
+            float ivy = ivyOn * smoothstep(0.55, 0.62, ivyShape) * smoothstep(16.0, 3.0, vWorld.y + fine * 4.0);
+            float leafy = sn01(vec2(a * 30.0 + vSeed, vWorld.y * 5.0));
+            base = mix(base, uLeaf * (0.55 + 0.75 * leafy), ivy * 0.92);
             // snow caught on the side facing the wind
             float snowy = smoothstep(0.35, 0.9, max(-vN.x, 0.0) * (0.6 + 0.6 * fine)) * uWinter * 0.55 * smoothstep(25.0, 1.0, vWorld.y);
             base = mix(base, vec3(0.86, 0.9, 0.93) * (uAmbient + 0.35), snowy);
@@ -364,29 +433,17 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
   useEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
-    const r = rng(42);
+    const spots = trunkLayout(count);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    let i = 0;
-    let guard = 0;
-    while (i < count && guard++ < count * 30) {
-      const z = 6 - r() * 250;
-      const side = r() < 0.5 ? -1 : 1;
-      const big = r() < 0.12;
-      const radius = (big ? 0.85 : 0.3) + r() * (big ? 0.55 : 0.42);
-      const off = 2.2 + radius * 2.6 + Math.pow(r(), 1.6) * 60;
-      const x = PATH_JS(z) + side * off;
-      // keep clear of the path where it bends
-      if (Math.abs(x - PATH_JS(z + 3)) < 1.8 + radius * 2.4 || Math.abs(x - PATH_JS(z - 3)) < 1.8 + radius * 2.4) continue;
-      if (inClearing(x, z, 2)) continue;
-      const height = 40 + r() * 20;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI * 2);
-      m.compose(new THREE.Vector3(x, height / 2 - 0.4, z), q, new THREE.Vector3(radius, height, radius));
+    const up = new THREE.Vector3(0, 1, 0);
+    spots.forEach((t, i) => {
+      q.setFromAxisAngle(up, t.seed * Math.PI * 2);
+      m.compose(new THREE.Vector3(t.x, t.height / 2 - 0.4, t.z), q, new THREE.Vector3(t.radius, t.height, t.radius));
       mesh.setMatrixAt(i, m);
-      seeds[i] = r();
-      i++;
-    }
-    mesh.count = i;
+      seeds[i] = t.seed;
+    });
+    mesh.count = spots.length;
     mesh.instanceMatrix.needsUpdate = true;
     geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
   }, [count, geometry, seeds]);
@@ -399,69 +456,246 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
 }
 
 /* ------------------------------------------------------------------------ */
-/* Canopy: leafy billboards high overhead                                    */
+/* Branches reaching out from the trunks                                     */
 /* ------------------------------------------------------------------------ */
 
-function Canopy({ live, shared, count }: { live: LivePalette; shared: Shared; count: number }) {
-  const tex = useMemo(() => makeLeafTexture(), []);
+interface BranchSpot { sx: number; sy: number; sz: number; ex: number; ey: number; ez: number; r0: number; seed: number }
+interface Tuft { x: number; y: number; z: number; s: number; seed: number }
+const branchCache = new Map<number, { branches: BranchSpot[]; tufts: Tuft[] }>();
+
+/** Branches for the nearer trees, and the leafy clusters they carry. */
+function branchLayout(trunkCount: number) {
+  const hit = branchCache.get(trunkCount);
+  if (hit) return hit;
+  const r = rng(808);
+  const branches: BranchSpot[] = [];
+  const tufts: Tuft[] = [];
+  for (const t of trunkLayout(trunkCount)) {
+    if (t.off > 42) continue;
+    const near = t.off < 18;
+    const n = near ? 1 + Math.floor(r() * 2.6) : Math.floor(r() * 1.8);
+    for (let k = 0; k < n; k++) {
+      const h = 5 + r() * 14;
+      const az = r() * Math.PI * 2;
+      const elv = 0.55 + r() * 0.5;
+      const len = (1.8 + r() * 3.2) * (0.8 + t.radius * 0.5);
+      const rad = t.radius * (1 - 0.5 * (h / t.height)) * 0.92;
+      const dx = Math.cos(az) * Math.cos(elv),
+        dy = Math.sin(elv),
+        dz = Math.sin(az) * Math.cos(elv);
+      const sx = t.x + Math.cos(az) * rad,
+        sz = t.z + Math.sin(az) * rad;
+      const ex = sx + dx * len,
+        ey = h + dy * len,
+        ez = sz + dz * len;
+      // keep the walking corridor clear at head height
+      if (ey < 6 && Math.abs(ex - PATH_JS(ez)) < 2.6) continue;
+      branches.push({ sx, sy: h, sz, ex, ey, ez, r0: 0.07 + t.radius * 0.11, seed: r() });
+      tufts.push({ x: ex, y: ey + 0.2, z: ez, s: 3.6 + r() * 3.4, seed: r() });
+      if (r() < 0.7) tufts.push({ x: sx + dx * len * 0.55, y: h + dy * len * 0.55 + 0.2, z: sz + dz * len * 0.55, s: 2.2 + r() * 2.2, seed: r() });
+    }
+    // low leafy shoots on the trunk itself, at eye level
+    if (near && r() < 0.55) {
+      const m = 1 + Math.floor(r() * 2);
+      for (let k = 0; k < m; k++) {
+        const az = r() * Math.PI * 2;
+        const x = t.x + Math.cos(az) * (t.radius + 0.6);
+        const z = t.z + Math.sin(az) * (t.radius + 0.6);
+        if (Math.abs(x - PATH_JS(z)) < 2.4) continue;
+        tufts.push({ x, y: 2.2 + r() * 3.2, z, s: 1.5 + r() * 1.4, seed: r() });
+      }
+    }
+  }
+  const out = { branches, tufts };
+  branchCache.set(trunkCount, out);
+  return out;
+}
+
+function Branches({ live, shared, count }: { live: LivePalette; shared: Shared; count: number }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const { branches } = useMemo(() => branchLayout(count), [count]);
+  const geometry = useMemo(() => {
+    const g = new THREE.CylinderGeometry(0.3, 1, 1, 6, 1, true);
+    g.translate(0, 0.5, 0);
+    return g;
+  }, []);
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { ...shared, uTrunk: { value: live.trunk }, uMoss: { value: live.moss } },
+        vertexShader: /* glsl */ `
+          ${common}
+          varying vec3 vWorld; varying float vH;
+          void main() {
+            vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+            vec2 wd = windAt(instanceMatrix[3].xz, instanceMatrix[3].x);
+            w.xz += wd * position.y * position.y * 0.12;
+            vWorld = w.xyz; vH = position.y;
+            gl_Position = projectionMatrix * viewMatrix * w;
+          }`,
+        fragmentShader: /* glsl */ `
+          ${common}
+          uniform vec3 uTrunk; uniform vec3 uMoss;
+          varying vec3 vWorld; varying float vH;
+          void main() {
+            float n = sn01(vWorld.xz * 3.0 + vWorld.y);
+            vec3 col = mix(uTrunk * (0.85 + 0.4 * n), uMoss, smoothstep(0.55, 0.8, n) * 0.5);
+            col *= uAmbient * 1.45 + 0.22;
+            gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+          }`,
+      }),
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const dir = new THREE.Vector3();
+    branches.forEach((b, i) => {
+      dir.set(b.ex - b.sx, b.ey - b.sy, b.ez - b.sz);
+      const len = dir.length();
+      q.setFromUnitVectors(up, dir.normalize());
+      m.compose(new THREE.Vector3(b.sx, b.sy, b.sz), q, new THREE.Vector3(b.r0, len, b.r0));
+      mesh.setMatrixAt(i, m);
+    });
+    mesh.count = branches.length;
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [branches]);
+  return <instancedMesh ref={ref} args={[geometry, mat, Math.max(1, branches.length)]} frustumCulled={false} />;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Foliage: canopy overhead, leafy branches, and shrubs in the understory    */
+/* ------------------------------------------------------------------------ */
+
+type FoliageLayer = 'canopy' | 'mid' | 'shrub';
+let foliageTex: THREE.Texture | null = null;
+
+function Foliage({
+  live,
+  shared,
+  layer,
+  count,
+  trunks = 1100,
+}: {
+  live: LivePalette;
+  shared: Shared;
+  layer: FoliageLayer;
+  count: number;
+  trunks?: number;
+}) {
+  const tex = useMemo(() => (foliageTex ??= makeFoliageTexture()), []);
+  const trunkCount = trunks;
   const geometry = useMemo(() => {
     const g = new THREE.PlaneGeometry(1, 1);
-    const r = rng(9);
-    const offsets = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) {
-      const z = 10 - r() * 260;
-      const side = r() < 0.5 ? -1 : 1;
-      const off = r() * 40 * (r() < 0.75 ? 1 : 0.15);
-      const x = PATH_JS(z) + side * off;
-      const y = 11 + r() * 16;
-      const s = 7 + r() * 9;
-      if (inClearing(x, z, 6)) {
-        offsets.set([x, -100, z, 0], i * 4);
-        continue;
+    const off: number[] = [];
+    const dat: number[] = [];
+    const r = rng(layer === 'canopy' ? 9 : layer === 'mid' ? 19 : 29);
+    if (layer === 'canopy') {
+      for (let i = 0; i < count; i++) {
+        const z = 10 - r() * 262;
+        const side = r() < 0.5 ? -1 : 1;
+        const o = r() * 42 * (r() < 0.78 ? 1 : 0.15);
+        const x = PATH_JS(z) + side * o;
+        const y = 10 + r() * 17;
+        const sz = 7 + r() * 10;
+        if (inClearing(x, z, 6)) continue;
+        off.push(x, y, z, sz);
+        dat.push(r(), r() < 0.6 ? 0 : 1, 1.05 + r() * 0.4, 0);
       }
-      offsets.set([x, y, z, s], i * 4);
+    } else if (layer === 'mid') {
+      const { tufts } = branchLayout(trunkCount);
+      for (const t of tufts.slice(0, count)) {
+        if (inClearing(t.x, t.z, 3)) continue;
+        off.push(t.x, t.y, t.z, t.s);
+        dat.push(t.seed, t.seed < 0.75 ? 0 : 1, 1.1 + t.seed * 0.4, 0);
+      }
+    } else {
+      let i = 0;
+      let guard = 0;
+      while (i < count && guard++ < count * 6) {
+        const z = 12 - r() * 250;
+        const side = r() < 0.5 ? -1 : 1;
+        const sz = 1.1 + Math.pow(r(), 1.4) * 2.6;
+        const o = 1.7 + sz * 0.45 + Math.pow(r(), 1.5) * 30;
+        const x = PATH_JS(z) + side * o;
+        if (Math.abs(x - PATH_JS(z + 2)) < 1.5 + sz * 0.4) continue;
+        if (inClearing(x, z, -1) && r() < 0.8) continue;
+        off.push(x, 0, z, sz);
+        dat.push(r(), r() < 0.72 ? 1 : 0, 1.25 + r() * 0.5, 1);
+        i++;
+      }
     }
     const ig = new THREE.InstancedBufferGeometry();
     ig.index = g.index;
     ig.attributes.position = g.attributes.position;
     ig.attributes.uv = g.attributes.uv;
-    ig.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 4));
-    ig.instanceCount = count;
+    ig.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(off), 4));
+    ig.setAttribute('aData', new THREE.InstancedBufferAttribute(new Float32Array(dat), 4));
+    ig.instanceCount = off.length / 4;
     return ig;
-  }, [count]);
+  }, [count, layer, trunkCount]);
 
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        transparent: false,
-        uniforms: { ...shared, uTex: { value: tex }, uCanopy: { value: live.canopy } },
+        side: THREE.DoubleSide,
+        uniforms: {
+          ...shared,
+          uTex: { value: tex },
+          uLeaf: { value: live.leaf },
+          uLeafAlt: { value: live.leafAlt },
+          uCanopy: { value: live.canopy },
+          uDark: { value: layer === 'canopy' ? 0.5 : layer === 'mid' ? 0.12 : 0.0 },
+          uSway: { value: layer === 'canopy' ? 0.55 : layer === 'mid' ? 0.4 : 0.16 },
+        },
         vertexShader: /* glsl */ `
           ${common}
-          attribute vec4 aOffset;
-          varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
+          attribute vec4 aOffset; attribute vec4 aData;
+          uniform float uSway;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vY;
           void main() {
-            vUv = uv;
-            vec3 center = aOffset.xyz;
+            vec3 c = aOffset.xyz;
             float s = aOffset.w;
-            vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-            vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-            float sway = sin(uTime * 0.4 + center.x * 0.1) * 0.15;
-            vec3 w = center + right * (position.x * s + sway) + up * position.y * s * 0.8;
+            float anchored = aData.w;
+            vUv = vec2((uv.x * 0.98 + 0.01 + aData.y) * 0.5, uv.y);
+            vY = uv.y;
+            vec3 toCam = cameraPosition - c;
+            vec3 up = anchored > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+            vec3 right = anchored > 0.5
+              ? normalize(vec3(toCam.z, 0.0, -toCam.x))
+              : vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+            float spin = (aData.x - 0.5) * 0.6;
+            vec2 q = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * position.xy;
+            if (anchored > 0.5) q = position.xy;
+            vec3 w = c + right * q.x * s * aData.z + up * (q.y + anchored * 0.5) * s * (anchored > 0.5 ? 1.0 : 0.85);
+            vec2 wd = windAt(c.xz, aData.x * 6.2831);
+            float bend = anchored > 0.5 ? uv.y * uv.y : 0.35 + 0.65 * uv.y;
+            w.xz += wd * bend * uSway * (0.5 + s * 0.12);
+            w.y += wd.x * bend * uSway * 0.12 * s * (1.0 - anchored);
             vWorld = w;
-            vSeed = fract(center.x * 0.13 + center.z * 0.07);
+            vSeed = aData.x;
             gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
           }`,
         fragmentShader: /* glsl */ `
           ${common}
-          uniform sampler2D uTex; uniform vec3 uCanopy;
-          varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
+          uniform sampler2D uTex; uniform vec3 uLeaf; uniform vec3 uLeafAlt; uniform vec3 uCanopy; uniform float uDark;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vY;
           void main() {
-            float a = texture2D(uTex, vUv).a;
-            if (a < 0.42) discard;
+            vec4 t = texture2D(uTex, vUv);
+            if (t.a < 0.5) discard;
+            float sh = t.r;
+            vec3 leaf = mix(uLeaf, uLeafAlt, smoothstep(0.5, 1.0, vSeed) * 0.75 + sh * 0.12);
+            leaf = mix(leaf, uCanopy, uDark);
+            vec3 col = leaf * (0.32 + 1.0 * sh) * (0.85 + 0.3 * fract(vSeed * 7.13));
+            col *= uAmbient * 1.35 + 0.3;
             vec3 V = normalize(vWorld - cameraPosition);
-            float back = pow(max(dot(V, uSunDir), 0.0), 3.0);
-            vec3 col = uCanopy * (0.7 + 0.6 * a + 0.3 * vSeed);
-            col += uSunColor * back * (1.0 - a) * 0.45;
+            float back = pow(max(dot(V, uSunDir), 0.0), 2.5);
+            col += uSunColor * mix(uLeaf, uLeafAlt, 0.65) * back * (0.3 + 0.7 * sh) * 1.25;
+            col += uSunColor * leaf * sh * sh * 0.4 * clamp(uSunDir.y + 0.25, 0.0, 1.0);
+            col = mix(col, vec3(0.86, 0.9, 0.95) * (uAmbient + 0.35), uWinter * 0.14 * smoothstep(0.6, 1.0, sh) * smoothstep(0.35, 1.0, vY));
             gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
           }`,
       }),
@@ -470,12 +704,13 @@ function Canopy({ live, shared, count }: { live: LivePalette; shared: Shared; co
   return <mesh geometry={geometry} material={mat} frustumCulled={false} />;
 }
 
+
 /* ------------------------------------------------------------------------ */
 /* Ferns                                                                     */
 /* ------------------------------------------------------------------------ */
 
-function Ferns({ live, shared, count }: { live: LivePalette; shared: Shared; count: number }) {
-  const tex = useMemo(() => makeFernTexture(), []);
+function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shared: Shared; count: number; grass?: boolean }) {
+  const tex = useMemo(() => (grass ? makeGrassTexture() : makeFernTexture()), [grass]);
   const geometry = useMemo(() => {
     // two crossed quads, base at y = 0
     const base = new THREE.BufferGeometry();
@@ -494,17 +729,17 @@ function Ferns({ live, shared, count }: { live: LivePalette; shared: Shared; cou
     base.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     base.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
     base.setIndex(I);
-    const r = rng(77);
+    const r = rng(grass ? 177 : 77);
     const data = new Float32Array(count * 4);
     let i = 0;
     while (i < count) {
       const z = 12 - r() * 245;
       const side = r() < 0.5 ? -1 : 1;
-      const off = 1.15 + Math.pow(r(), 1.8) * 34;
+      const off = grass ? 0.9 + Math.pow(r(), 2.2) * 22 : 1.15 + Math.pow(r(), 1.8) * 34;
       const x = PATH_JS(z) + side * off;
       const clear = inClearing(x, z, -3);
-      if (clear && r() < 0.85) continue;
-      const s = (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
+      if (clear && r() < (grass ? 0.5 : 0.85)) continue;
+      const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;
     }
@@ -515,13 +750,13 @@ function Ferns({ live, shared, count }: { live: LivePalette; shared: Shared; cou
     ig.setAttribute('aData', new THREE.InstancedBufferAttribute(data, 4));
     ig.instanceCount = count;
     return ig;
-  }, [count]);
+  }, [count, grass]);
 
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
-        uniforms: { ...shared, uTex: { value: tex }, uFern: { value: live.fern } },
+        uniforms: { ...shared, uTex: { value: tex }, uFern: { value: grass ? live.leafAlt : live.fern }, uGrass: { value: grass ? 1 : 0 } },
         vertexShader: /* glsl */ `
           ${common}
           attribute vec4 aData;
@@ -536,19 +771,28 @@ function Ferns({ live, shared, count }: { live: LivePalette; shared: Shared; cou
             p *= s;
             vec3 w = vec3(aData.x, 0.0, aData.y) + p;
             float bend = uv.y * uv.y;
-            w.x += sin(uTime * 1.1 + aData.x * 0.7 + aData.w * 6.0) * 0.07 * bend * s;
-            w.z += cos(uTime * 0.9 + aData.y * 0.5) * 0.05 * bend * s;
+            vec2 wd = windAt(vec2(aData.x, aData.y), aData.w * 6.2831);
+            w.xz += wd * 0.16 * bend * s;
             vWorld = w;
             vSeed = aData.w;
             gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
           }`,
         fragmentShader: /* glsl */ `
           ${common}
-          uniform sampler2D uTex; uniform vec3 uFern;
+          uniform sampler2D uTex; uniform vec3 uFern; uniform float uGrass;
           varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
           void main() {
             vec4 t = texture2D(uTex, vUv);
             if (t.a < 0.38) discard;
+            if (uGrass > 0.5) {
+              vec3 g = uFern * (0.35 + 0.8 * t.r) * (0.8 + 0.4 * vSeed);
+              g *= uAmbient * 1.4 + 0.25;
+              vec3 Vg = normalize(vWorld - cameraPosition);
+              g += uSunColor * uFern * pow(max(dot(Vg, uSunDir), 0.0), 3.0) * 0.8 * vUv.y;
+              g = mix(g, vec3(0.84, 0.88, 0.92) * (uAmbient + 0.3), uWinter * 0.22 * vUv.y);
+              gl_FragColor = vec4(applyFog(g, vWorld), 1.0);
+              return;
+            }
             vec3 V = normalize(vWorld - cameraPosition);
             float back = pow(max(dot(V, uSunDir), 0.0), 3.0);
             vec3 col = uFern * (0.45 + 0.75 * vUv.y) * (0.75 + 0.5 * vSeed) * (0.65 + 0.5 * t.a);
@@ -709,6 +953,78 @@ function mergeGeos(geos: THREE.BufferGeometry[]) {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Mist drifting low between the trees                                       */
+/* ------------------------------------------------------------------------ */
+
+function Mist({ live, shared }: { live: LivePalette; shared: Shared }) {
+  const count = 70;
+  const geometry = useMemo(() => {
+    const g = new THREE.PlaneGeometry(1, 1);
+    g.translate(0, 0.5, 0);
+    const r = rng(404);
+    const data = new Float32Array(count * 4);
+    const size = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const z = 8 - i * 3.4 - r() * 2;
+      const x = PATH_JS(z) + (r() - 0.5) * 26;
+      data.set([x, z, r(), r()], i * 4);
+      size.set([16 + r() * 18, 2.6 + r() * 3.4], i * 2);
+    }
+    const ig = new THREE.InstancedBufferGeometry();
+    ig.index = g.index;
+    ig.attributes.position = g.attributes.position;
+    ig.attributes.uv = g.attributes.uv;
+    ig.setAttribute('aData', new THREE.InstancedBufferAttribute(data, 4));
+    ig.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 2));
+    ig.instanceCount = count;
+    return ig;
+  }, []);
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { ...shared, uMist: { value: 0.8 } },
+        vertexShader: /* glsl */ `
+          ${common}
+          attribute vec4 aData; attribute vec2 aSize;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vDist;
+          void main() {
+            vUv = uv;
+            vSeed = aData.z;
+            vec3 c = vec3(aData.x + sin(uTime * 0.05 + aData.w * 6.0) * 2.0, 0.0, aData.y);
+            vec3 toCam = cameraPosition - c;
+            vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x));
+            vec3 w = c + right * position.x * aSize.x + vec3(0.0, position.y * aSize.y, 0.0);
+            vWorld = w;
+            vDist = length(cameraPosition - w);
+            gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+          }`,
+        fragmentShader: /* glsl */ `
+          ${common}
+          uniform float uMist;
+          varying vec2 vUv; varying vec3 vWorld; varying float vSeed; varying float vDist;
+          void main() {
+            vec2 q = vec2(vUv.x * 2.6 + vSeed * 13.0 - uTime * 0.018, vUv.y * 1.1 + uTime * 0.006);
+            float n = sn01(q) * 0.65 + sn01(q * 2.3 + 4.0) * 0.35;
+            float edge = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x);
+            float vert = smoothstep(0.0, 0.12, vUv.y) * pow(1.0 - vUv.y, 1.6);
+            float dens = smoothstep(0.35, 0.85, n) * edge * vert;
+            float near = smoothstep(2.5, 11.0, vDist) * smoothstep(150.0, 70.0, vDist);
+            vec3 V = normalize(vWorld - cameraPosition);
+            vec3 col = fogColorFor(V) * 1.04 + uSunColor * 0.04;
+            gl_FragColor = vec4(col, dens * near * 0.38 * uMist);
+          }`,
+      }),
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useFrame(() => {
+    mat.uniforms.uMist.value = live.mist;
+  });
+  return <mesh geometry={geometry} material={mat} frustumCulled={false} renderOrder={4} />;
+}
+
+/* ------------------------------------------------------------------------ */
 /* Light shafts                                                              */
 /* ------------------------------------------------------------------------ */
 
@@ -791,12 +1107,12 @@ function Particles({
 }: {
   live: LivePalette;
   shared: Shared;
-  kind: 'motes' | 'fireflies' | 'snow';
+  kind: 'motes' | 'fireflies' | 'snow' | 'leaves';
   count: number;
 }) {
   const tex = useMemo(() => makeDotTexture(), []);
   const geometry = useMemo(() => {
-    const r = rng(kind === 'snow' ? 11 : kind === 'motes' ? 12 : 13);
+    const r = rng(kind === 'snow' ? 11 : kind === 'motes' ? 12 : kind === 'leaves' ? 14 : 13);
     const pos = new Float32Array(count * 3);
     const seed = new Float32Array(count);
     for (let i = 0; i < count; i++) {
@@ -813,24 +1129,35 @@ function Particles({
 
   const mat = useMemo(() => {
     const box =
-      kind === 'snow' ? 'vec3(26.0, 14.0, 44.0)' : kind === 'fireflies' ? 'vec3(26.0, 4.5, 60.0)' : 'vec3(18.0, 8.0, 34.0)';
+      kind === 'snow'
+        ? 'vec3(26.0, 14.0, 44.0)'
+        : kind === 'fireflies'
+        ? 'vec3(26.0, 4.5, 60.0)'
+        : kind === 'leaves'
+        ? 'vec3(24.0, 13.0, 42.0)'
+        : 'vec3(18.0, 8.0, 34.0)';
     return new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      blending: kind === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending,
-      uniforms: { ...shared, uTex: { value: tex }, uAmount: { value: 0 }, uPixel: { value: 1 } },
+      blending: kind === 'snow' || kind === 'leaves' ? THREE.NormalBlending : THREE.AdditiveBlending,
+      uniforms: { ...shared, uTex: { value: tex }, uAmount: { value: 0 }, uPixel: { value: 1 }, uLeafAlt: { value: live.leafAlt } },
       vertexShader: /* glsl */ `
         ${common}
         attribute float aSeed;
         uniform float uPixel;
-        varying float vSeed; varying float vFade; varying vec3 vWorld;
+        varying float vSeed; varying float vFade; varying vec3 vWorld; varying float vRot;
         void main() {
           vec3 box = ${box};
           vec3 b = position;
           float t = uTime;
           vec3 p;
           ${
-            kind === 'snow'
+            kind === 'leaves'
+              ? `p.y = 0.1 + fract(b.y - t * (0.016 + aSeed * 0.014)) * box.y;
+                 vec2 wl = windAt(vec2(b.x * 20.0, b.z * 40.0), aSeed * 6.28);
+                 p.x = b.x * box.x * 0.5 + sin(t * 0.7 + aSeed * 30.0) * 0.9 + wl.x * 0.8;
+                 p.z = b.z * box.z + cos(t * 0.5 + aSeed * 11.0) * 0.6 + wl.y * 0.6;`
+              : kind === 'snow'
               ? `p.y = fract(b.y - t * (0.035 + aSeed * 0.03)) * box.y;
                  p.x = b.x * box.x * 0.5 + sin(t * 0.6 + aSeed * 30.0) * 0.6;
                  p.z = b.z * box.z;`
@@ -852,19 +1179,34 @@ function Particles({
           float d = -mv.z;
           vFade = smoothstep(0.4, 2.0, d) * smoothstep(box.z * 0.85, box.z * 0.4, d);
           vSeed = aSeed;
-          float size = ${kind === 'snow' ? '0.06 + aSeed * 0.05' : kind === 'fireflies' ? '0.22 + aSeed * 0.12' : '0.03 + aSeed * 0.03'};
-          gl_PointSize = min(size * uPixel / max(d, 0.1), ${kind === 'fireflies' ? '42.0' : '24.0'});
+          vRot = t * (0.7 + aSeed * 1.8) + aSeed * 20.0;
+          float size = ${
+            kind === 'snow' ? '0.06 + aSeed * 0.05' : kind === 'fireflies' ? '0.22 + aSeed * 0.12' : kind === 'leaves' ? '0.1 + aSeed * 0.07' : '0.03 + aSeed * 0.03'
+          };
+          gl_PointSize = min(size * uPixel / max(d, 0.1), ${kind === 'fireflies' ? '42.0' : kind === 'leaves' ? '36.0' : '24.0'});
           vFade *= smoothstep(1.2, 3.0, d);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
         ${common}
-        uniform sampler2D uTex; uniform float uAmount;
-        varying float vSeed; varying float vFade; varying vec3 vWorld;
+        uniform sampler2D uTex; uniform float uAmount; uniform vec3 uLeafAlt;
+        varying float vSeed; varying float vFade; varying vec3 vWorld; varying float vRot;
         void main() {
           float a = texture2D(uTex, gl_PointCoord).a;
           ${
-            kind === 'snow'
+            kind === 'leaves'
+              ? `vec2 q = gl_PointCoord - 0.5;
+                 q = mat2(cos(vRot), -sin(vRot), sin(vRot), cos(vRot)) * q;
+                 float flip = max(abs(cos(vRot * 0.63)), 0.22);
+                 float dl = length(vec2(q.x / flip, q.y * 2.3));
+                 float la = smoothstep(0.5, 0.4, dl);
+                 vec3 col = mix(uLeafAlt * 1.25, vec3(0.78, 0.56, 0.24), step(0.62, vSeed));
+                 col *= uAmbient * 1.4 + 0.3;
+                 vec3 Vl = normalize(vWorld - cameraPosition);
+                 col += uSunColor * col * pow(max(dot(Vl, uSunDir), 0.0), 3.0) * 1.5;
+                 col = applyFog(col, vWorld);
+                 gl_FragColor = vec4(col, la * vFade * uAmount);`
+              : kind === 'snow'
               ? `vec3 col = vec3(0.92, 0.95, 1.0) * (uAmbient * 0.9 + 0.45);
                  gl_FragColor = vec4(col, a * vFade * 0.85 * uAmount);`
               : kind === 'fireflies'
@@ -882,7 +1224,8 @@ function Particles({
   const { size, viewport } = useThree();
   useFrame(() => {
     mat.uniforms.uPixel.value = size.height * viewport.dpr * 1.1;
-    mat.uniforms.uAmount.value = kind === 'snow' ? 1 : kind === 'fireflies' ? live.fireflies : live.motes;
+    mat.uniforms.uAmount.value =
+      kind === 'snow' ? 1 : kind === 'fireflies' ? live.fireflies : kind === 'leaves' ? live.leaves * (shared.uWinter.value > 0.5 ? 0.6 : 1) : live.motes;
   });
   return <points geometry={geometry} material={mat} frustumCulled={false} renderOrder={6} />;
 }

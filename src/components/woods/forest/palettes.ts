@@ -15,6 +15,8 @@ export interface Palette {
   dirt: string;
   fern: string;
   canopy: string;
+  leaf: string;
+  leafAlt: string;
   shafts: number;
   dapple: number;
   rim: number;
@@ -23,6 +25,8 @@ export interface Palette {
   motes: number;
   mushrooms: number;
   stars: number;
+  leaves: number;
+  mist: number;
 }
 
 export const palettes: Record<TimeOfDay, Palette> = {
@@ -39,7 +43,9 @@ export const palettes: Record<TimeOfDay, Palette> = {
     ground: '#4a5235',
     dirt: '#6b5641',
     fern: '#5b7a3c',
-    canopy: '#1f2a22',
+    canopy: '#26382a',
+    leaf: '#4d6c36',
+    leafAlt: '#8a8f42',
     shafts: 0.55,
     dapple: 0.5,
     rim: 0.9,
@@ -48,6 +54,8 @@ export const palettes: Record<TimeOfDay, Palette> = {
     motes: 1,
     mushrooms: 0.15,
     stars: 0,
+    leaves: 1,
+    mist: 0.9,
   },
   day: {
     skyTop: '#7fa9c4',
@@ -62,7 +70,9 @@ export const palettes: Record<TimeOfDay, Palette> = {
     ground: '#566b38',
     dirt: '#7b654b',
     fern: '#6d9845',
-    canopy: '#27382a',
+    canopy: '#2e4a2d',
+    leaf: '#4f7d33',
+    leafAlt: '#86a83c',
     shafts: 0.45,
     dapple: 0.8,
     rim: 0.6,
@@ -71,6 +81,8 @@ export const palettes: Record<TimeOfDay, Palette> = {
     motes: 1,
     mushrooms: 0,
     stars: 0,
+    leaves: 1,
+    mist: 0.55,
   },
   dusk: {
     skyTop: '#2f3157',
@@ -85,7 +97,9 @@ export const palettes: Record<TimeOfDay, Palette> = {
     ground: '#30342a',
     dirt: '#4b3a2f',
     fern: '#3d5730',
-    canopy: '#16141c',
+    canopy: '#1b1b20',
+    leaf: '#3a4a2e',
+    leafAlt: '#5c5434',
     shafts: 0.5,
     dapple: 0.35,
     rim: 1.1,
@@ -94,6 +108,8 @@ export const palettes: Record<TimeOfDay, Palette> = {
     motes: 0.5,
     mushrooms: 0.55,
     stars: 0.2,
+    leaves: 0.6,
+    mist: 0.8,
   },
   night: {
     skyTop: '#03070d',
@@ -108,7 +124,9 @@ export const palettes: Record<TimeOfDay, Palette> = {
     ground: '#141d19',
     dirt: '#1f2321',
     fern: '#1f3328',
-    canopy: '#05090b',
+    canopy: '#060b0c',
+    leaf: '#16302a',
+    leafAlt: '#1c3530',
     shafts: 0.35,
     dapple: 0.2,
     rim: 0.9,
@@ -117,6 +135,8 @@ export const palettes: Record<TimeOfDay, Palette> = {
     motes: 0,
     mushrooms: 1,
     stars: 1,
+    leaves: 0.25,
+    mist: 0.7,
   },
 };
 
@@ -133,6 +153,8 @@ export interface LivePalette {
   dirt: THREE.Color;
   fern: THREE.Color;
   canopy: THREE.Color;
+  leaf: THREE.Color;
+  leafAlt: THREE.Color;
   sunElevation: number;
   sunGlow: number;
   shafts: number;
@@ -143,10 +165,12 @@ export interface LivePalette {
   motes: number;
   mushrooms: number;
   stars: number;
+  leaves: number;
+  mist: number;
 }
 
-const colorKeys = ['skyTop', 'skyHorizon', 'fog', 'sun', 'ambient', 'trunk', 'moss', 'ground', 'dirt', 'fern', 'canopy'] as const;
-const numKeys = ['sunElevation', 'sunGlow', 'shafts', 'dapple', 'rim', 'fogDensity', 'fireflies', 'motes', 'mushrooms', 'stars'] as const;
+const colorKeys = ['skyTop', 'skyHorizon', 'fog', 'sun', 'ambient', 'trunk', 'moss', 'ground', 'dirt', 'fern', 'canopy', 'leaf', 'leafAlt'] as const;
+const numKeys = ['sunElevation', 'sunGlow', 'shafts', 'dapple', 'rim', 'fogDensity', 'fireflies', 'motes', 'mushrooms', 'stars', 'leaves', 'mist'] as const;
 
 export function toLive(p: Palette): LivePalette {
   const out: Record<string, unknown> = {};
