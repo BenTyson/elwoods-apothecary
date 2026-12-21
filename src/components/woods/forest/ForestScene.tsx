@@ -11,14 +11,17 @@ import { Blooms, Webs } from './bloom';
 import { HOLD } from './fauna';
 import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
+import { Finds, type FindAnchor } from './finds';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
-import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
 
 export interface ForestProps {
   progress: React.MutableRefObject<number>;
   /** Where the visitor is pointing in the clearing (NDC), so the fireflies can gather there. */
   gather?: React.MutableRefObject<{ x: number; y: number; on: number }>;
+  /** Where on screen each find along the trail is, for the cards that point them out. */
+  finds?: React.MutableRefObject<FindAnchor[]>;
   winter: boolean;
   quality?: 'high' | 'low';
 }
@@ -38,7 +41,7 @@ export default function ForestCanvas(props: ForestProps) {
   );
 }
 
-function Forest({ progress, gather, winter, quality = 'high' }: ForestProps) {
+function Forest({ progress, gather, finds, winter, quality = 'high' }: ForestProps) {
   const live = useMemo(() => toLive(palettes.dawn), []);
   const shared = useMemo(() => makeShared(live), [live]);
   const scale = quality === 'low' ? 0.55 : 1;
@@ -70,6 +73,7 @@ function Forest({ progress, gather, winter, quality = 'high' }: ForestProps) {
       <Deer live={live} shared={shared} />
       <Fox3D shared={shared} />
       <Jay3D shared={shared} />
+      <Finds shared={shared} anchors={finds} />
       <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
       <Mist live={live} shared={shared} />
@@ -796,6 +800,7 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
       if (!grass && nearDeer(x, z, 3.2)) continue;
       if (inCreek(x, z, grass ? -0.3 : 1.1)) continue;
       if (!grass && inFoxRun(x, z, 0.5)) continue;
+      if (grass && (nearFind(x, z, 0.1) || nearJayStump(x, z, -0.3))) continue;
       const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;

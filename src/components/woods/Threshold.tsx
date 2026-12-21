@@ -8,16 +8,19 @@ import { useWoods, timeAtDepth } from '@/lib/woods-store';
 import { ambience } from '@/lib/ambience';
 import { outbound } from '@/data/shop/links';
 import { Clearing, type Gather } from './Clearing';
+import { TrailFindLabels } from './TrailFindLabels';
+import type { FindAnchor } from './forest/finds';
 
 const ForestCanvas = dynamic(() => import('./forest/ForestScene'), { ssr: false });
 
-// Story beats: [fade-in start, fully in, start fade-out, gone]
+// Story beats: [fade-in start, fully in, start fade-out, gone]. The gaps between them are
+// where the cards for the teas and crystals along the trail appear (data/shop/trail.ts).
 const beats: { id: string; win: [number, number, number, number] }[] = [
   { id: 'intro', win: [-1, -1, 0.04, 0.1] },
-  { id: 'b1', win: [0.11, 0.15, 0.22, 0.27] },
-  { id: 'b2', win: [0.29, 0.33, 0.4, 0.45] },
-  { id: 'b3', win: [0.46, 0.5, 0.56, 0.6] },
-  { id: 'b4', win: [0.62, 0.66, 0.73, 0.78] },
+  { id: 'b1', win: [0.1, 0.13, 0.18, 0.21] },
+  { id: 'b2', win: [0.25, 0.28, 0.34, 0.37] },
+  { id: 'b3', win: [0.42, 0.45, 0.5, 0.53] },
+  { id: 'b4', win: [0.6, 0.63, 0.7, 0.73] },
   { id: 'clearing', win: [0.86, 0.93, 2, 3] },
 ];
 
@@ -32,6 +35,7 @@ export function Threshold() {
   const wrap = useRef<HTMLDivElement>(null);
   const progress = useRef(0);
   const gather = useRef<Gather>({ x: 0, y: 0, on: 0 });
+  const findAnchors = useRef<FindAnchor[]>([]);
   const beatRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hintRef = useRef<HTMLDivElement>(null);
   const { winter, ready } = useWoodsTime();
@@ -221,7 +225,7 @@ export function Threshold() {
   return (
     <div ref={wrap} className="relative" style={{ height: '1000vh' }}>
       <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#0b1510]">
-        {ready && <ForestCanvas progress={progress} gather={gather} winter={winter} quality={quality} />}
+        {ready && <ForestCanvas progress={progress} gather={gather} finds={findAnchors} winter={winter} quality={quality} />}
 
         {/* atmosphere layers */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(4,8,6,0.55)_100%)]" />
@@ -229,6 +233,9 @@ export function Threshold() {
         <div
           className={`pointer-events-none absolute inset-0 bg-[#0b1510] transition-opacity duration-[2400ms] ease-out ${entered && ready ? 'opacity-0' : 'opacity-100'}`}
         />
+
+        {/* Teas and crystals along the trail */}
+        <TrailFindLabels anchors={findAnchors} hidden={clearingOn} />
 
         {/* Intro */}
         <div ref={(n) => { beatRefs.current.intro = n; }} className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">

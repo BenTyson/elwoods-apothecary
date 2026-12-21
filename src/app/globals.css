@@ -468,3 +468,24 @@ input[type='checkbox']:checked::before { transform: scale(1); }
 @keyframes breathe { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-6px) rotate(1deg); } }
 .breathe { animation: breathe 9s ease-in-out infinite; transform-origin: 50% 90%; }
 @media (prefers-reduced-motion: reduce) { .breathe { animation: none; } }
+
+/* Finds along the forest walk: a small card on a stem, pointing at a tea or crystal */
+.trail-find { will-change: transform, opacity; transition: opacity .2s linear; }
+.trail-find-card {
+  position: absolute; left: 0; top: 0; display: block; width: max-content; max-width: 15rem;
+  padding: .8rem 1.05rem .85rem; border-radius: .9rem;
+  background: rgba(7, 13, 10, 0.62);
+  border: 1px solid rgba(241, 232, 212, 0.16);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1); backdrop-filter: blur(10px) saturate(1.1);
+  transition: border-color .3s, background .3s;
+}
+.trail-find-card:hover { border-color: rgba(241, 232, 212, 0.45); background: rgba(7, 13, 10, 0.78); }
+.trail-find-stem {
+  position: absolute; left: 0; top: 0; display: block; height: 1px; width: 40px; transform-origin: 0 0;
+  background: linear-gradient(to right, rgba(241, 232, 212, 0.2), rgba(241, 232, 212, 0.55));
+}
+.trail-find-stem::before {
+  content: ''; position: absolute; left: -3px; top: -3px; width: 7px; height: 7px; border-radius: 50%;
+  background: rgba(241, 232, 212, 0.9); box-shadow: 0 0 10px rgba(241, 232, 212, 0.8);
+}

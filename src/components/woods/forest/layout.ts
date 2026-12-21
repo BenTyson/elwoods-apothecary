@@ -2,6 +2,7 @@
 // and needles land on the trees they belong to.
 import * as THREE from 'three';
 import { CREEK_HALF_JS, CREEK_JS, PATH_JS } from './glsl';
+import { hiddenDetail, trailFinds } from '@/data/shop/trail';
 import { rng } from './textures';
 import type { LivePalette } from './palettes';
 
@@ -39,9 +40,26 @@ export function nearJayStump(x: number, z: number, pad = 0) {
   const dz = z - JAY_PERCH.z;
   return dz > -0.4 - pad && dz < 3.2 + pad && x > PATH_JS(z) - pad && x < sx + 0.6 + pad;
 }
-/** True where the undergrowth gives way for an animal: the fox's run and the jay's stump. */
+/** Products set out along the trail (see src/data/shop/trail.ts), just off its edge. */
+export const FIND_OFF = { tea: 1.6, crystal: 1.85 } as const;
+export const FIND_SPOTS = trailFinds.map((f) => ({ ...f, x: PATH_JS(f.z) + f.side * FIND_OFF[f.kind] }));
+export function nearFind(x: number, z: number, pad = 0) {
+  return FIND_SPOTS.some((f) => {
+    if (Math.hypot(x - f.x, z - f.z) < 0.95 + pad) return true;
+    // a low sightline from the trail
+    const dz = z - f.z;
+    const lo = Math.min(f.x, PATH_JS(z)),
+      hi = Math.max(f.x, PATH_JS(z));
+    return dz > -0.3 - pad && dz < 2.6 + pad && x > lo - pad && x < hi + pad;
+  });
+}
+/** The aspen with the carving in it, right at the trail's edge. */
+const carve = hiddenDetail.carving;
+export const CARVING_TREE = carve.enabled ? { x: PATH_JS(carve.z) + carve.side * 2.05, z: carve.z, radius: 0.22, height: 24, side: carve.side } : null;
+
+/** True where the undergrowth gives way: the fox's run, the jay's stump and the finds on the trail. */
 export function inFoxRun(x: number, z: number, pad = 0) {
-  if (nearJayStump(x, z, pad)) return true;
+  if (nearJayStump(x, z, pad) || nearFind(x, z, pad)) return true;
   // the run itself, plus a low sightline back toward the walker
   const dz = z - FOX_RUN.z;
   return dz > -0.9 - pad && dz < 4.5 + pad && Math.abs(x - PATH_JS(z)) < FOX_RUN.half + 1.5 - Math.max(0, dz) * 0.6;
@@ -105,6 +123,10 @@ export function trunkLayout(count: number): TrunkSpot[] {
   if (hit) return hit;
   const r = rng(42);
   const out: TrunkSpot[] = [];
+  if (CARVING_TREE) {
+    const t = CARVING_TREE;
+    out.push({ x: t.x, z: t.z, radius: t.radius, height: t.height, seed: 0.5, off: 2.05, species: 1 });
+  }
   let guard = 0;
   while (out.length < count && guard++ < count * 30) {
     const z = 6 - r() * 250;
@@ -123,6 +145,7 @@ export function trunkLayout(count: number): TrunkSpot[] {
     if (nearDeer(x, z, 4.5 + radius * 3)) continue;
     if (inCreek(x, z, 1.2 + radius * 2)) continue;
     if (inFoxRun(x, z, 0.4 + radius * 2)) continue;
+    if (CARVING_TREE && Math.hypot(x - CARVING_TREE.x, z - CARVING_TREE.z) < 1.6 + radius * 2) continue;
     const height = species === 1 ? 20 + r() * 12 : species === 2 ? 28 + r() * 18 : 40 + r() * 20;
     out.push({ x, z, radius, height, seed: r(), off, species });
   }
