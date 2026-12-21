@@ -12,8 +12,9 @@ import { HOLD } from './fauna';
 import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
+import { ClearingPlaces, type ClearingState } from './places3d';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
-import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, nearPlace, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
 
 export interface ForestProps {
@@ -22,6 +23,8 @@ export interface ForestProps {
   gather?: React.MutableRefObject<{ x: number; y: number; on: number }>;
   /** Where on screen each find along the trail is, for the cards that point them out. */
   finds?: React.MutableRefObject<FindAnchor[]>;
+  /** The places in the clearing: where their cards point, and which one is hovered. */
+  clearing?: React.MutableRefObject<ClearingState>;
   winter: boolean;
   quality?: 'high' | 'low';
 }
@@ -41,7 +44,7 @@ export default function ForestCanvas(props: ForestProps) {
   );
 }
 
-function Forest({ progress, gather, finds, winter, quality = 'high' }: ForestProps) {
+function Forest({ progress, gather, finds, clearing, winter, quality = 'high' }: ForestProps) {
   const live = useMemo(() => toLive(palettes.dawn), []);
   const shared = useMemo(() => makeShared(live), [live]);
   const scale = quality === 'low' ? 0.55 : 1;
@@ -74,6 +77,7 @@ function Forest({ progress, gather, finds, winter, quality = 'high' }: ForestPro
       <Fox3D shared={shared} />
       <Jay3D shared={shared} />
       <Finds shared={shared} anchors={finds} />
+      <ClearingPlaces shared={shared} state={clearing} />
       <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
       <Mist live={live} shared={shared} />
@@ -175,6 +179,18 @@ function Driver({
     smoothLook.current.lerp(look.current, 1 - Math.exp(-d * 3.2));
     look.current.copy(camera.position).add(smoothLook.current);
     camera.lookAt(look.current);
+
+    // in the clearing, frame all four places: a little wider on a tall phone screen,
+    // a little closer on a wide one
+    const cam = camera as THREE.PerspectiveCamera;
+    const aspect = cam.aspect || 1;
+    const endFov = aspect < 0.9 ? 84 : aspect > 1.25 ? 50 : 60;
+    const into = THREE.MathUtils.smoothstep(t, 0.86, 0.97);
+    const fov = 58 + (endFov - 58) * into;
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
 
     // lean softly into the bends of the path
     const bend = PATH_JS(z - 14) - 2 * PATH_JS(z - 7) + PATH_JS(z);
@@ -800,7 +816,7 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
       if (!grass && nearDeer(x, z, 3.2)) continue;
       if (inCreek(x, z, grass ? -0.3 : 1.1)) continue;
       if (!grass && inFoxRun(x, z, 0.5)) continue;
-      if (grass && (nearFind(x, z, 0.1) || nearJayStump(x, z, -0.3))) continue;
+      if (grass && (nearFind(x, z, 0.1) || nearJayStump(x, z, -0.3) || nearPlace(x, z, -0.4))) continue;
       const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;

@@ -344,9 +344,7 @@ export function Jay3D({ shared }: { shared: Shared }) {
 
   useFrame(({ camera }, dt) => {
     const P = parts;
-    let t = crossingTime(st.current, camera.position.z, dt, keys);
-    const dbg = (window as unknown as { __jayT?: number }).__jayT;
-    if (dbg !== undefined) t = dbg;
+    const t = crossingTime(st.current, camera.position.z, dt, keys);
     HOLD.bird = t >= 0 && t < FLY + ONSTUMP ? JAY_PERCH.z + 2.7 : null;
     acornOnStump.visible = t < FLY + LOOK + PECK * 0.6;
     if (t < 0 || t > D || camera.position.z < JAY_PERCH.z + 0.8) {

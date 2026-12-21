@@ -191,9 +191,7 @@ export function Fox3D({ shared }: { shared: Shared }) {
   useFrame(({ camera }, dt) => {
     const g = group.current;
     if (!g) return;
-    let t = crossingTime(st.current, camera.position.z, dt, keys);
-    const dbg = (window as unknown as { __foxT?: number }).__foxT;
-    if (dbg !== undefined) t = dbg;
+    const t = crossingTime(st.current, camera.position.z, dt, keys);
     HOLD.fox = t >= 0 && t < T1 + TURN + T3 ? FOX_RUN.z + 6 : null;
     if (!rig || t < 0 || t > total || camera.position.z < FOX_RUN.z + 1.2) {
       g.visible = false;

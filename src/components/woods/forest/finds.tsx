@@ -27,7 +27,7 @@ const ANCHOR_Y = { tea: 0.62, crystal: 1.15 } as const;
 /* Shared pieces                                                             */
 /* ------------------------------------------------------------------------ */
 
-function stoneGeometry(seed: number) {
+export function stoneGeometry(seed: number) {
   const g = new THREE.IcosahedronGeometry(1, 3);
   const pos = g.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
@@ -47,7 +47,7 @@ function stoneGeometry(seed: number) {
   return g;
 }
 
-function stoneMaterial(shared: Shared) {
+export function stoneMaterial(shared: Shared) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared },
     vertexShader: /* glsl */ `
@@ -89,7 +89,7 @@ function displayFont() {
 /* A tea tin and a steaming cup, on a mossy stone                            */
 /* ------------------------------------------------------------------------ */
 
-function paintTinLabel(canvas: HTMLCanvasElement, name: string, label: string, liquor: string) {
+export function paintTinLabel(canvas: HTMLCanvasElement, name: string, label: string, liquor: string) {
   const g = canvas.getContext('2d')!;
   const W = canvas.width,
     H = canvas.height;
@@ -128,7 +128,7 @@ function paintTinLabel(canvas: HTMLCanvasElement, name: string, label: string, l
   }
 }
 
-function tinMaterial(shared: Shared, tex: THREE.Texture, label: string) {
+export function tinMaterial(shared: Shared, tex: THREE.Texture, label: string) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, uTex: { value: tex }, uLabel: { value: new THREE.Color(label) } },
     vertexShader: /* glsl */ `
@@ -162,7 +162,7 @@ function tinMaterial(shared: Shared, tex: THREE.Texture, label: string) {
   });
 }
 
-function cupGeometry() {
+export function cupGeometry() {
   const pts = [
     [0.0, 0.0],
     [0.032, 0.0],
@@ -178,7 +178,7 @@ function cupGeometry() {
   return g;
 }
 
-function cupMaterial(shared: Shared, liquor: string) {
+export function cupMaterial(shared: Shared, liquor: string) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, uLiquor: { value: new THREE.Color(liquor) } },
     vertexShader: /* glsl */ `
@@ -211,7 +211,7 @@ function cupMaterial(shared: Shared, liquor: string) {
   });
 }
 
-function steamMaterial(shared: Shared, seed: number) {
+export function steamMaterial(shared: Shared, seed: number) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -319,7 +319,7 @@ function TeaFind({ shared, slug, x, z, face }: { shared: Shared; slug: string; x
 /* A crystal cluster growing out of a mossy rock, glowing as night falls     */
 /* ------------------------------------------------------------------------ */
 
-function clusterGeometry(seed: number) {
+export function clusterGeometry(seed: number) {
   let s = seed * 9301 + 49297;
   const r = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
   const geos: THREE.BufferGeometry[] = [];
@@ -364,7 +364,7 @@ function mergeSimple(geos: THREE.BufferGeometry[], height?: number) {
   return out;
 }
 
-function crystalMaterial(shared: Shared, c: Crystal | undefined) {
+export function crystalMaterial(shared: Shared, c: Crystal | undefined) {
   const [a, b] = c?.colors ?? ['#a050d0', '#f0a6ff'];
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -373,6 +373,7 @@ function crystalMaterial(shared: Shared, c: Crystal | undefined) {
       uB: { value: new THREE.Color(b) },
       uIri: { value: c?.sheen === 'iridescent' ? 1 : 0 },
       uClear: { value: c?.opacity === 'opaque' ? 0 : 1 },
+      uBoost: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute float aH;
@@ -386,7 +387,7 @@ function crystalMaterial(shared: Shared, c: Crystal | undefined) {
       }`,
     fragmentShader: /* glsl */ `
       ${common}
-      uniform vec3 uA; uniform vec3 uB; uniform float uIri; uniform float uClear;
+      uniform vec3 uA; uniform vec3 uB; uniform float uIri; uniform float uClear; uniform float uBoost;
       varying vec3 vWorld; varying vec3 vN; varying float vH;
       void main() {
         vec3 N = normalize(vN);
@@ -413,28 +414,28 @@ function crystalMaterial(shared: Shared, c: Crystal | undefined) {
         col += vec3(0.95) * pow(max(dot(R, normalize(vec3(-0.3, 0.9, 0.4))), 0.0), 60.0) * 0.5;
         // as the night comes on the crystals glow, breathing slowly
         float breathe = 0.8 + 0.2 * sin(uTime * 0.9 + vWorld.x * 3.0);
-        col += uB * (0.06 + uMagic * 1.2 * breathe) * (0.3 + 0.7 * vH);
+        col += uB * (0.06 + uMagic * 1.2 * breathe + uBoost * 0.7) * (0.3 + 0.7 * vH);
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
       }`,
   });
 }
 
-function glowMaterial(shared: Shared, color: string) {
+export function glowMaterial(shared: Shared, color: string) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { ...shared, uB: { value: new THREE.Color(color) } },
+    uniforms: { ...shared, uB: { value: new THREE.Color(color) }, uBoost: { value: 0 }, uFall: { value: 3.5 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       ${common}
-      uniform vec3 uB;
+      uniform vec3 uB; uniform float uBoost; uniform float uFall;
       varying vec2 vUv;
       void main() {
         float d = length(vUv - 0.5) * 2.0;
-        float a = exp(-d * d * 3.5) * (0.04 + uMagic * 0.8) * (0.85 + 0.15 * sin(uTime * 0.9));
+        float a = exp(-d * d * uFall) * (0.04 + uMagic * 0.8 + uBoost * 0.6) * (0.85 + 0.15 * sin(uTime * 0.9));
         gl_FragColor = vec4(uB * a, 1.0);
       }`,
   });

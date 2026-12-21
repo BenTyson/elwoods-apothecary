@@ -1,87 +1,153 @@
 'use client';
 
-// The end of the trail: four arched portals that grow out of the clearing. A fine line
-// of light climbs and closes over each arch, and each holds a small living emblem. Hovering one tilts it toward you and calls the fireflies over.
+// The end of the trail: signposts for the four places that stand in the clearing.
 import Link from 'next/link';
-import { useRef, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import type { ClearingState } from './forest/places3d';
 import { places, type Place } from '@/data/shop/places';
 import { ArrowIcon } from './hud/icons';
 
 export type Gather = { x: number; y: number; on: number };
 
+/**
+ * Signposts for the four places standing in the clearing (forest/places3d.tsx). Each card
+ * hangs above its place on a fine line; on a phone they sit in a row along the bottom and
+ * the lines reach up to the places. Hovering one lights its place and calls the fireflies.
+ */
+export function Clearing({
+  on,
+  gather,
+  state,
+}: {
+  on: boolean;
+  gather: React.MutableRefObject<Gather>;
+  state: React.MutableRefObject<ClearingState>;
+}) {
+  const cards = useRef<(HTMLAnchorElement | null)[]>([]);
+  const stems = useRef<(HTMLSpanElement | null)[]>([]);
+  const onRef = useRef(on);
+  useEffect(() => {
+    onRef.current = on;
+  }, [on]);
 
-export function Clearing({ on, gather }: { on: boolean; gather: React.MutableRefObject<Gather> }) {
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      if (!onRef.current) return;
+      const W = window.innerWidth,
+        H = window.innerHeight;
+      const narrow = W / H < 0.9;
+      const boxes = places.map((_, i) => {
+        const el = cards.current[i];
+        const a = state.current.anchors[i];
+        return { i, el, a, w: el?.offsetWidth ?? 200, h: el?.offsetHeight ?? 120, x: 0, y: 0 };
+      });
+      if (boxes.some((b) => !b.el || !b.a)) return;
+      if (narrow) {
+        // a row along the bottom, in the same left-to-right order as the places
+        const gap = 6;
+        const order = [...boxes].sort((p, q) => p.a!.x - q.a!.x);
+        const total = order.reduce((s, b) => s + b.w, 0) + gap * (order.length - 1);
+        let x = (W - total) / 2;
+        const y = H - 86 - Math.max(...order.map((b) => b.h));
+        for (const b of order) {
+          b.x = x;
+          b.y = y;
+          x += b.w + gap;
+        }
+      } else {
+        // above each place, nudged apart where two would overlap
+        for (const b of boxes) {
+          b.x = b.a!.x - b.w / 2;
+          b.y = b.a!.y - 34 - b.h;
+        }
+        const order = [...boxes].sort((p, q) => p.x - q.x);
+        for (let pass = 0; pass < 4; pass++) {
+          for (let k = 1; k < order.length; k++) {
+            const p = order[k - 1],
+              q = order[k];
+            const over = p.x + p.w + 12 - q.x;
+            const vert = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+            if (over > 0 && vert > 0) {
+              p.x -= over / 2;
+              q.x += over / 2;
+            }
+          }
+        }
+        for (const b of boxes) {
+          b.x = Math.min(W - 16 - b.w, Math.max(16, b.x));
+          b.y = Math.min(H - 120 - b.h, Math.max(150, b.y));
+        }
+      }
+      for (const b of boxes) {
+        b.el!.style.transform = `translate3d(${b.x}px, ${b.y}px, 0)`;
+        const stem = stems.current[b.i];
+        if (!stem) continue;
+        // from the place up (or down) to the nearest point on its card
+        const ax = b.a!.x,
+          ay = b.a!.y;
+        const ex = Math.min(b.x + b.w - 18, Math.max(b.x + 18, ax));
+        const ey = ay < b.y ? b.y : b.y + b.h;
+        const dx = ex - ax,
+          dy = ey - ay;
+        stem.style.transform = `translate3d(${ax}px, ${ay}px, 0) rotate(${Math.atan2(dy, dx)}rad)`;
+        stem.style.width = `${Math.hypot(dx, dy)}px`;
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [state]);
+
+  const enter = (i: number) => {
+    state.current.hover = i;
+    const a = state.current.anchors[i];
+    if (a) gather.current = { x: (a.x / window.innerWidth) * 2 - 1, y: -((a.y / window.innerHeight) * 2 - 1) + 0.15, on: 1 };
+  };
+  const leave = (i: number) => {
+    if (state.current.hover === i) state.current.hover = -1;
+    gather.current = { ...gather.current, on: 0 };
+  };
+
   return (
-    <div className="relative mt-6 grid w-full max-w-6xl grid-cols-2 gap-3 md:mt-14 md:grid-cols-4 md:gap-6">
+    <div className={`place-signs pointer-events-none absolute inset-0 ${on ? 'is-on' : ''}`}>
       {places.map((p, i) => (
-        <Portal key={p.key} place={p} index={i} on={on} gather={gather} />
+        <span
+          key={`s${p.key}`}
+          ref={(n) => {
+            stems.current[i] = n;
+          }}
+          className="place-stem"
+          style={{ '--i': i } as CSSProperties}
+          aria-hidden
+        />
+      ))}
+      {places.map((p, i) => (
+        <Link
+          key={p.key}
+          ref={(n) => {
+            cards.current[i] = n;
+          }}
+          href={p.href}
+          className="place-sign group"
+          style={{ '--i': i } as CSSProperties}
+          onPointerEnter={() => enter(i)}
+          onPointerLeave={() => leave(i)}
+          onFocus={() => enter(i)}
+          onBlur={() => leave(i)}
+        >
+          <span className="place-sign-inner">
+            <Emblem kind={p.key} />
+            <span className="place-sign-name">{p.name.replace('The ', '')}</span>
+            <span className="place-sign-line">{p.line}</span>
+            <span className="place-sign-cta label-caps">
+              {p.label}
+              <ArrowIcon className="hidden h-3 w-6 transition-transform duration-500 group-hover:translate-x-1 md:inline-block" />
+            </span>
+          </span>
+        </Link>
       ))}
     </div>
-  );
-}
-
-function Portal({ place, index, on, gather }: { place: Place; index: number; on: boolean; gather: React.MutableRefObject<Gather> }) {
-  const ref = useRef<HTMLAnchorElement>(null);
-  const move = (e: RPointerEvent) => {
-    const el = ref.current;
-    if (!el || e.pointerType !== 'mouse') return;
-    const r = el.getBoundingClientRect();
-    const mx = (e.clientX - r.left) / r.width;
-    const my = (e.clientY - r.top) / r.height;
-    el.style.setProperty('--mx', `${(mx * 100).toFixed(1)}%`);
-    el.style.setProperty('--my', `${(my * 100).toFixed(1)}%`);
-    el.style.setProperty('--ry', `${((mx - 0.5) * 12).toFixed(2)}deg`);
-    el.style.setProperty('--rx', `${((0.5 - my) * 10).toFixed(2)}deg`);
-  };
-  const enter = () => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    gather.current = {
-      x: ((r.left + r.width / 2) / window.innerWidth) * 2 - 1,
-      y: -(((r.top + r.height * 0.4) / window.innerHeight) * 2 - 1),
-      on: 1,
-    };
-  };
-  const leave = () => {
-    const el = ref.current;
-    gather.current = { ...gather.current, on: 0 };
-    if (!el) return;
-    el.style.setProperty('--rx', '0deg');
-    el.style.setProperty('--ry', '0deg');
-  };
-  return (
-    <Link
-      ref={ref}
-      href={place.href}
-      className={`portal group ${on ? 'is-on' : ''}`}
-      style={{ '--i': index } as CSSProperties}
-      onPointerMove={move}
-      onPointerEnter={enter}
-      onPointerLeave={leave}
-      onFocus={enter}
-      onBlur={leave}
-    >
-      <span className="portal-inner">
-        <span className="portal-light" aria-hidden />
-        <Emblem kind={place.key} />
-        <span className="portal-name">{place.name.replace('The ', '')}</span>
-        <span className="mt-2 hidden min-h-[2.6em] text-sm leading-snug text-cream/70 md:block">{place.line}</span>
-        <span className="portal-cta mt-auto flex items-center gap-2 whitespace-nowrap pt-4 label-caps text-woods-blue">
-          {place.label}
-          <ArrowIcon className="hidden h-3 w-6 transition-transform duration-500 group-hover:translate-x-1 md:block" />
-        </span>
-      </span>
-      {/* the vine: two stems climb the sides, then close over the arch */}
-      <span className="vine-side left-0" aria-hidden />
-      <span className="vine-side right-0" aria-hidden />
-      <svg className="vine-arch" viewBox="0 0 200 100" aria-hidden>
-        <path d="M1 100 A99 99 0 0 1 100 1" pathLength={1} />
-        <path d="M199 100 A99 99 0 0 0 100 1" pathLength={1} />
-        {/* a bead of light that runs over the arch on hover */}
-        <path className="glint-run" d="M1 100 A99 99 0 0 1 199 100" pathLength={1} />
-      </svg>
-    </Link>
   );
 }
 

@@ -57,9 +57,32 @@ export function nearFind(x: number, z: number, pad = 0) {
 const carve = hiddenDetail.carving;
 export const CARVING_TREE = carve.enabled ? { x: PATH_JS(carve.z) + carve.side * 2.05, z: carve.z, radius: 0.22, height: 24, side: carve.side } : null;
 
+/**
+ * The four places in the clearing at the end of the trail, laid out as you see them from
+ * where the walk stops: an angle off straight ahead (degrees, + is right) and a distance.
+ * Order follows places.ts: tea, crystals, apothecary, roots.
+ */
+export const PLACE_SPOTS = (
+  [
+    { key: 'tea', angle: -16, dist: 9.5, r: 2.2 },
+    { key: 'crystals', angle: -3, dist: 13.5, r: 3.2 },
+    { key: 'apothecary', angle: 8.5, dist: 8.8, r: 1.9 },
+    { key: 'roots', angle: 19, dist: 13, r: 2.6 },
+  ] as const
+).map((s) => {
+  // measured from where you are looking at the end of the walk, down the trail
+  const z0 = END_Z;
+  const head = Math.atan2(PATH_JS(z0 - 10) - PATH_JS(z0), 10);
+  const a = head + (s.angle * Math.PI) / 180;
+  return { ...s, x: PATH_JS(z0) + Math.sin(a) * s.dist, z: z0 - Math.cos(a) * s.dist };
+});
+export function nearPlace(x: number, z: number, pad = 0) {
+  return PLACE_SPOTS.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + pad);
+}
+
 /** True where the undergrowth gives way: the fox's run, the jay's stump and the finds on the trail. */
 export function inFoxRun(x: number, z: number, pad = 0) {
-  if (nearJayStump(x, z, pad) || nearFind(x, z, pad)) return true;
+  if (nearJayStump(x, z, pad) || nearFind(x, z, pad) || nearPlace(x, z, pad)) return true;
   // the run itself, plus a low sightline back toward the walker
   const dz = z - FOX_RUN.z;
   return dz > -0.9 - pad && dz < 4.5 + pad && Math.abs(x - PATH_JS(z)) < FOX_RUN.half + 1.5 - Math.max(0, dz) * 0.6;

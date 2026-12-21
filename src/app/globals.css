@@ -264,11 +264,27 @@ html.lenis, html.lenis body { height: auto; }
 .beat-line {
   font-family: var(--ff-display), 'Cormorant Garamond', serif;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--cream);
   font-size: clamp(2.1rem, 5.4vw, 4.6rem);
   line-height: 1.08;
-  text-shadow: 0 1px 2px rgba(0,0,0,.35), 0 0 30px rgba(0,0,0,.45), 0 0 90px rgba(0,0,0,.35);
+  text-shadow: 0 1px 1px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.45), 0 0 34px rgba(0,0,0,.5), 0 0 90px rgba(0,0,0,.4);
+}
+/* behind each line on the walk: the forest softly out of focus and a little darker, so the
+   words hold up against bright leaves and sunlight */
+.beat-halo {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 58% 34% at center, rgba(4,10,7,.5), rgba(4,10,7,.22) 55%, transparent 75%);
+  -webkit-backdrop-filter: blur(5px) brightness(.9); backdrop-filter: blur(5px) brightness(.9);
+  -webkit-mask-image: radial-gradient(ellipse 52% 30% at center, #000 35%, transparent 72%);
+  mask-image: radial-gradient(ellipse 52% 30% at center, #000 35%, transparent 72%);
+}
+@media (max-width: 767px) {
+  .beat-halo {
+    background: radial-gradient(ellipse 80% 30% at center, rgba(4,10,7,.55), rgba(4,10,7,.25) 55%, transparent 78%);
+    -webkit-mask-image: radial-gradient(ellipse 85% 30% at center, #000 40%, transparent 75%);
+    mask-image: radial-gradient(ellipse 85% 30% at center, #000 40%, transparent 75%);
+  }
 }
 .wordmark-reveal { clip-path: inset(-40% 100% -60% -10%); filter: blur(6px); opacity: .2; transition: clip-path 2.6s cubic-bezier(.65,.05,.25,1) .25s, filter 2.2s ease .4s, opacity 1.2s ease .25s; }
 .wordmark-reveal.is-in { clip-path: inset(-40% -10% -60% -10%); filter: blur(0); opacity: 1; }
@@ -489,3 +505,50 @@ input[type='checkbox']:checked::before { transform: scale(1); }
   content: ''; position: absolute; left: -3px; top: -3px; width: 7px; height: 7px; border-radius: 50%;
   background: rgba(241, 232, 212, 0.9); box-shadow: 0 0 10px rgba(241, 232, 212, 0.8);
 }
+
+/* The clearing: signposts hanging over the four places, each on a fine line of light */
+.text-shadow-strong { text-shadow: 0 1px 2px rgba(0,0,0,.6), 0 0 18px rgba(0,0,0,.55), 0 0 60px rgba(0,0,0,.45); }
+.place-sign {
+  position: absolute; left: 0; top: 0; display: block; pointer-events: auto;
+  opacity: 0; will-change: transform;
+}
+.place-sign-inner {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  width: 13.5rem; padding: .9rem 1rem 1rem; border-radius: 1.1rem;
+  background: rgba(7, 12, 12, 0.6); border: 1px solid rgba(241, 232, 212, 0.16);
+  box-shadow: 0 14px 50px rgba(0, 0, 0, 0.4);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transform: translateY(14px) scale(.96);
+  transition: transform .8s cubic-bezier(.2,.8,.2,1), border-color .35s, background .35s, box-shadow .35s;
+}
+.place-signs.is-on .place-sign { opacity: 1; transition: opacity .9s ease calc(var(--i) * 160ms + 500ms); }
+.place-signs.is-on .place-sign-inner { transform: none; transition-delay: calc(var(--i) * 160ms + 500ms), 0s, 0s, 0s; }
+.place-sign:hover .place-sign-inner, .place-sign:focus-visible .place-sign-inner {
+  border-color: rgba(241, 232, 212, 0.5); background: rgba(7, 12, 12, 0.75);
+  box-shadow: 0 14px 50px rgba(0, 0, 0, 0.45), 0 0 40px rgba(156, 199, 234, 0.18);
+  transform: translateY(-3px);
+}
+.place-sign .emblem { width: 2.6rem; height: 2.6rem; }
+.place-sign-name { margin-top: .35rem; font-family: var(--font-display, serif); font-size: 1.6rem; line-height: 1.1; color: var(--color-cream, #f1e8d4); }
+.place-sign-line { margin-top: .3rem; font-size: .8rem; line-height: 1.35; color: rgba(241, 232, 212, .75); }
+.place-sign-cta { margin-top: .7rem; display: inline-flex; align-items: center; gap: .5rem; font-size: .62rem; color: var(--color-woods-blue, #9cc7ea); }
+.place-stem {
+  position: absolute; left: 0; top: 0; height: 1px; width: 0; transform-origin: 0 0; pointer-events: none;
+  background: linear-gradient(to right, rgba(241, 232, 212, 0.75), rgba(241, 232, 212, 0.25));
+  opacity: 0;
+}
+.place-stem::before {
+  content: ''; position: absolute; left: -4px; top: -4px; width: 9px; height: 9px; border-radius: 50%;
+  background: rgba(255, 246, 225, 0.95); box-shadow: 0 0 14px rgba(255, 240, 210, 0.9), 0 0 30px rgba(156, 199, 234, 0.6);
+  animation: stemPulse 2.8s ease-in-out infinite;
+}
+@keyframes stemPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.35); } }
+.place-signs.is-on .place-stem { opacity: 1; transition: opacity .9s ease calc(var(--i) * 160ms + 300ms); }
+@media (max-width: 767px), (max-aspect-ratio: 9/10) {
+  .place-sign-inner { width: 5.4rem; padding: .55rem .35rem .6rem; border-radius: .8rem; }
+  .place-sign .emblem { width: 1.7rem; height: 1.7rem; }
+  .place-sign-name { font-size: 1rem; }
+  .place-sign-line { display: none; }
+  .place-sign-cta { font-size: .5rem; letter-spacing: .14em; margin-top: .35rem; }
+}
+@media (prefers-reduced-motion: reduce) { .place-stem::before { animation: none; } }

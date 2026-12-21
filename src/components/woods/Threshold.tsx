@@ -10,6 +10,7 @@ import { outbound } from '@/data/shop/links';
 import { Clearing, type Gather } from './Clearing';
 import { TrailFindLabels } from './TrailFindLabels';
 import type { FindAnchor } from './forest/finds';
+import type { ClearingState } from './forest/places3d';
 
 const ForestCanvas = dynamic(() => import('./forest/ForestScene'), { ssr: false });
 
@@ -36,6 +37,7 @@ export function Threshold() {
   const progress = useRef(0);
   const gather = useRef<Gather>({ x: 0, y: 0, on: 0 });
   const findAnchors = useRef<FindAnchor[]>([]);
+  const clearingState = useRef<ClearingState>({ anchors: [], hover: -1 });
   const beatRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hintRef = useRef<HTMLDivElement>(null);
   const { winter, ready } = useWoodsTime();
@@ -73,6 +75,11 @@ export function Threshold() {
           node.style.transform = `translateY(${(1 - o) * 18}px)`;
           node.style.filter = o < 0.999 ? `blur(${(1 - o) * 8}px)` : 'none';
           node.style.visibility = o <= 0.001 ? 'hidden' : 'visible';
+          const halo = beatRefs.current[`${b.id}-halo`];
+          if (halo) {
+            halo.style.opacity = String(o);
+            halo.style.visibility = o <= 0.001 ? 'hidden' : 'visible';
+          }
         }
         if (hintRef.current) hintRef.current.style.opacity = String(Math.max(0, 1 - p * 18));
         const wt = timeAtDepth(p);
@@ -145,12 +152,12 @@ export function Threshold() {
   }, [entered, ready]);
 
   // The end of the trail holds you in the clearing. The page will not scroll on past it
-  // until the four portals have fully grown in, and then only once you keep scrolling with
+  // until the signposts for the four places are all in, and then only once you keep scrolling with
   // intent, so a quick fling down the trail lands you in the clearing instead of past it.
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const SETTLE_MS = 2800; // the portals' vines finish climbing at about 2.5 s
+    const SETTLE_MS = 2800; // the signposts for the places have all faded in by about 2 s
     let touchY = 0;
     // a push only counts toward moving on if it is a fresh gesture begun after the portals
     // are in, not the tail of the fling that brought you here
@@ -225,7 +232,7 @@ export function Threshold() {
   return (
     <div ref={wrap} className="relative" style={{ height: '1000vh' }}>
       <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#0b1510]">
-        {ready && <ForestCanvas progress={progress} gather={gather} finds={findAnchors} winter={winter} quality={quality} />}
+        {ready && <ForestCanvas progress={progress} gather={gather} finds={findAnchors} clearing={clearingState} winter={winter} quality={quality} />}
 
         {/* atmosphere layers */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(4,8,6,0.55)_100%)]" />
@@ -261,11 +268,11 @@ export function Threshold() {
         </Beat>
         <Beat id="b2" refs={beatRefs}>
           <p className="beat-line">Out here, tea is steeped slowly,</p>
-          <p className="beat-line mt-2 text-cream/80">and stones are older than stories.</p>
+          <p className="beat-line mt-2 text-cream/90">and stones are older than stories.</p>
         </Beat>
         <Beat id="b3" refs={beatRefs}>
           <p className="beat-line">Every plant has something to teach,</p>
-          <p className="beat-line mt-2 text-cream/80">if you know where to look.</p>
+          <p className="beat-line mt-2 text-cream/90">if you know where to look.</p>
         </Beat>
         <Beat id="b4" refs={beatRefs}>
           <p className="label-caps mb-5 text-woods-blue text-shadow-soft">The only rule in the woods</p>
@@ -275,18 +282,20 @@ export function Threshold() {
           </p>
         </Beat>
 
-        {/* The clearing */}
+        {/* The clearing: four places stand in it, and these are their signposts */}
         <div
           ref={(n) => { beatRefs.current.clearing = n; }}
-          className={`absolute inset-0 flex flex-col items-center justify-center px-4 pt-14 md:pt-16 ${clearingOn ? '' : 'pointer-events-none'}`}
+          className={`clearing-ui absolute inset-0 ${clearingOn ? '' : 'pointer-events-none'}`}
         >
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(6,12,9,0.6),rgba(6,12,9,0.2)_40%,rgba(6,12,9,0.15)_70%,rgba(6,12,9,0.5))]" />
-          <p className="relative label-caps text-cream/85 text-shadow-soft">You&rsquo;ve reached the clearing</p>
-          <h2 className="relative mt-2 text-center font-display text-[2rem] leading-tight italic md:mt-3 text-cream text-shadow-soft md:text-6xl">
-            Where does the trail take you?
-          </h2>
-          <Clearing on={clearingOn} gather={gather} />
-          <p className="relative mt-6 text-center text-sm text-cream/80 md:mt-8 text-shadow-soft">
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(6,12,9,0.62),rgba(6,12,9,0.1)_34%,transparent_60%,rgba(6,12,9,0.55))]" />
+          <div className="pointer-events-none absolute inset-x-0 top-[5.5rem] flex flex-col items-center px-4 md:top-[6.5rem]">
+            <p className="label-caps text-cream/85 text-shadow-soft">You&rsquo;ve reached the clearing</p>
+            <h2 className="mt-2 text-center font-display text-[2rem] italic leading-tight text-cream text-shadow-strong md:mt-3 md:text-6xl">
+              Where does the trail take you?
+            </h2>
+          </div>
+          <Clearing on={clearingOn} gather={gather} state={clearingState} />
+          <p className="absolute inset-x-0 bottom-7 px-4 text-center text-sm text-cream/85 text-shadow-strong md:bottom-8">
             Looking for the wardrobe? Our vintage lives on{' '}
             <a className="text-woods-blue underline decoration-woods-blue/40 underline-offset-4 hover:text-cream" href={outbound.depop.href} target="_blank" rel="noreferrer">
               Depop
@@ -326,15 +335,23 @@ function Beat({
   refs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
   children: React.ReactNode;
 }) {
+  // the halo sits beside the words rather than inside them: its backdrop blur only works
+  // outside the fading, blurring layer
   return (
-    <div
-      ref={(n) => { refs.current[id] = n; }}
-      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center"
-      style={{ opacity: 0, visibility: 'hidden' }}
-    >
-      <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_70%_32%_at_center,rgba(4,10,7,0.5),transparent_72%)] md:bg-[radial-gradient(ellipse_48%_30%_at_center,rgba(4,10,7,0.42),transparent_72%)]" />
-      <div className="relative">{children}</div>
-    </div>
+    <>
+      <div
+        ref={(n) => { refs.current[`${id}-halo`] = n; }}
+        aria-hidden
+        className="beat-halo"
+        style={{ opacity: 0, visibility: 'hidden' }}
+      />
+      <div
+        ref={(n) => { refs.current[id] = n; }}
+        className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center"
+        style={{ opacity: 0, visibility: 'hidden' }}
+      >
+        <div className="relative">{children}</div>
+      </div>
+    </>
   );
 }
-
