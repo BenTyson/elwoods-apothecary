@@ -30,7 +30,18 @@ export function inCreek(x: number, z: number, pad = 0) {
 
 /** Where the fox trots across the trail; the undergrowth leaves it a low run. */
 export const FOX_RUN = { z: -74, half: 10 };
+/** The mossy stump the blue jay lands on, at the trail's edge. */
+export const JAY_PERCH = { z: -38, side: 1.1, height: 1.08, radius: 0.24 };
+export function nearJayStump(x: number, z: number, pad = 0) {
+  const sx = PATH_JS(JAY_PERCH.z) + JAY_PERCH.side;
+  if (Math.hypot(x - sx, z - JAY_PERCH.z) < 1.1 + pad) return true;
+  // keep the sightline from the trail to the stump low
+  const dz = z - JAY_PERCH.z;
+  return dz > -0.4 - pad && dz < 3.2 + pad && x > PATH_JS(z) - pad && x < sx + 0.6 + pad;
+}
+/** True where the undergrowth gives way for an animal: the fox's run and the jay's stump. */
 export function inFoxRun(x: number, z: number, pad = 0) {
+  if (nearJayStump(x, z, pad)) return true;
   // the run itself, plus a low sightline back toward the walker
   const dz = z - FOX_RUN.z;
   return dz > -0.9 - pad && dz < 4.5 + pad && Math.abs(x - PATH_JS(z)) < FOX_RUN.half + 1.5 - Math.max(0, dz) * 0.6;

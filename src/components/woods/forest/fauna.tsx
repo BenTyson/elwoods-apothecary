@@ -132,7 +132,7 @@ export const HOLD: { fox: number | null; bird: number | null } = { fox: null, bi
  * time, but never falls behind the walker: if they move quickly, the animation is carried
  * forward by how far they have come.
  */
-function useCrossing(triggerZ: number) {
+export function useCrossing(triggerZ: number) {
   return useRef({ armed: true, t: -1, triggerZ });
 }
 
@@ -147,7 +147,7 @@ function walkTime(s: number, keys: [number, number][]) {
   return keys[keys.length - 1][1];
 }
 
-function crossingTime(st: { armed: boolean; t: number; triggerZ: number }, camZ: number, dt: number, keys: [number, number][], rearm = 5) {
+export function crossingTime(st: { armed: boolean; t: number; triggerZ: number }, camZ: number, dt: number, keys: [number, number][], rearm = 5) {
   if (camZ > st.triggerZ + rearm) {
     st.armed = true;
     st.t = -1;
@@ -162,8 +162,8 @@ function crossingTime(st: { armed: boolean; t: number; triggerZ: number }, camZ:
 }
 
 /** A soft shadow on the ground beneath an animal. */
-const SHADOW_GEO = /* @__PURE__ */ (() => (typeof window === 'undefined' ? null : new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)))();
-function makeShadowMaterial() {
+export const SHADOW_GEO = /* @__PURE__ */ (() => (typeof window === 'undefined' ? null : new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)))();
+export function makeShadowMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,

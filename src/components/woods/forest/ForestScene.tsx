@@ -8,7 +8,9 @@ import { palettes, toLive, lerpLiveArc, type LivePalette } from './palettes';
 import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
 import { Butterflies, Deer, Flowers, Pines, Stones, nearDeer } from './flora';
 import { Blooms, Webs } from './bloom';
-import { Bird, Fox, HOLD } from './fauna';
+import { HOLD } from './fauna';
+import { Jay3D } from './bird3d';
+import { Fox3D } from './fox3d';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
 import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
@@ -66,8 +68,8 @@ function Forest({ progress, gather, winter, quality = 'high' }: ForestProps) {
       <Webs shared={shared} count={quality === 'low' ? 6 : 9} />
       <Stones live={live} shared={shared} count={Math.round(240 * scale)} />
       <Deer live={live} shared={shared} />
-      <Fox live={live} shared={shared} />
-      <Bird live={live} shared={shared} />
+      <Fox3D shared={shared} />
+      <Jay3D shared={shared} />
       <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
       <Mist live={live} shared={shared} />
@@ -294,8 +296,30 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             float clover = smoothstep(0.62, 0.8, sn01(p * 2.2 + 11.0)) * smoothstep(0.35, 0.6, n);
             moss = mix(moss, uLeaf * 1.15, clover * 0.55);
             moss *= 0.8 + 0.3 * nm;
-            moss = mix(moss, uDirt * 1.05, smoothstep(0.62, 0.85, nf) * 0.4); // leaf litter
-            vec3 dirt = uDirt * (0.8 + 0.28 * nf) * (0.92 + 0.16 * nm);
+            // the moss up close: soft tufts, brighter where they catch the light
+            float tuft = sn01(p * 9.0) * 0.6 + sn01(p * 23.0 + 3.0) * 0.4;
+            moss *= 0.8 + 0.4 * tuft;
+            moss = mix(moss, uDirt * 1.05, smoothstep(0.62, 0.85, nf) * 0.4);
+            // leaf litter drifted across the forest floor: two layers of fallen leaves
+            {
+              float drift = smoothstep(0.35, 0.75, fbm(p * 0.22 + 8.0));
+              for (int k = 0; k < 2; k++) {
+                float sc = k == 0 ? 2.6 : 4.1;
+                vec2 lc = p * sc + vec2(3.0 + float(k) * 7.7, 1.0);
+                vec2 lid = floor(lc);
+                float lh = hash21(lid + float(k) * 13.0);
+                float la = lh * 6.28;
+                vec2 lf = fract(lc) - 0.5 - (vec2(hash21(lid + 4.0), hash21(lid + 8.0)) - 0.5) * 0.4;
+                lf = mat2(cos(la), -sin(la), sin(la), cos(la)) * lf;
+                float shape = length(lf * vec2(1.0, 2.0 + lh));
+                float leaf = smoothstep(0.24, 0.2, shape) * step(1.0 - drift * 0.75, lh);
+                vec3 lcol = mix(vec3(0.48, 0.28, 0.12), vec3(0.7, 0.48, 0.2), hash21(lid + 7.0));
+                lcol = mix(lcol, vec3(0.36, 0.3, 0.2), step(0.8, hash21(lid + 9.0)));
+                lcol *= 0.75 + 0.35 * smoothstep(-0.1, 0.1, lf.x) - 0.25 * smoothstep(0.03, 0.0, abs(lf.x));
+                moss = mix(moss * (1.0 - smoothstep(0.3, 0.2, shape) * 0.25 * step(1.0 - drift * 0.75, lh)), lcol * (uAmbient * 0.5 + 0.6), leaf * 0.85);
+              }
+            }
+            vec3 dirt = uDirt * (0.88 + 0.3 * nf) * (0.92 + 0.16 * nm);
             dirt *= 1.0 - rut * 0.12;
             // the trail up close: pebbles, fallen leaves, and roots that cross it
             {
@@ -339,16 +363,25 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             col *= uAmbient * 1.45 + 0.2;
             col += uSunColor * dap * 0.2 * uDapple;
 
-            // snow: a soft continuous blanket, thinner and trodden on the path
-            float cover = smoothstep(0.44, 0.66, n * 0.6 + nm * 0.4 + 0.08);
-            float trod = pathMask * (0.55 + 0.35 * smoothstep(0.3, 0.8, nf));
-            float snow = cover * (1.0 - trod) * smoothstep(0.0, 1.4, dc);
-            float sparkle = step(0.985, hash21(floor(p * 60.0))) * 0.6;
-            vec3 snowCol = vec3(0.86, 0.9, 0.95) * (0.92 + 0.08 * nf);
-            snowCol *= uAmbient * 0.85 + 0.38;
-            snowCol += uSunColor * (dap * 0.14 * uDapple + sparkle * 0.25);
+            // snow: soft drifts that settle on top of the moss tufts, so the ground keeps
+            // its texture; moss and fallen leaves show through where it thins out
+            float grain = sn01(p * 7.0) * 0.55 + sn01(p * 19.0 + 4.0) * 0.45;
+            float lump = fbm(p * 0.7 + 2.0);
+            float drifts = n * 0.55 + nm * 0.25 + lump * 0.2;
+            float cover = smoothstep(0.46, 0.68, drifts);
+            float trod = pathMask * (0.6 + 0.35 * smoothstep(0.3, 0.8, nf));
+            float settle = cover * (0.45 + 0.55 * smoothstep(0.3, 0.75, tuft * 0.6 + grain * 0.4));
+            float snow = clamp(settle * 1.15, 0.0, 1.0) * (1.0 - trod) * smoothstep(0.0, 1.4, dc);
+            float hx = fbm((p + vec2(0.4, 0.0)) * 0.7 + 2.0) - lump;
+            float hz = fbm((p + vec2(0.0, 0.4)) * 0.7 + 2.0) - lump;
+            vec3 sN = normalize(vec3(-hx * 5.0, 1.0, -hz * 5.0));
+            float sl = max(dot(sN, uSunDir), 0.0);
+            vec2 sc = floor(p * 70.0);
+            float sparkle = step(0.99, hash21(sc)) * (0.5 + 0.5 * sin(uTime * 3.0 + hash21(sc + 1.0) * 30.0));
+            vec3 snowCol = vec3(0.9, 0.92, 0.95) * (0.88 + 0.12 * grain);
+            snowCol *= uAmbient * 0.95 + 0.4;
+            snowCol += uSunColor * (sl * 0.12 + dap * 0.16 * uDapple + sparkle * 0.3 * snow);
             col = mix(col, snowCol, snow * uWinter);
-
             // foxfire: glowing specks that gather in the moss, breathing slowly, deep in the night
             if (uMagic > 0.001) {
               vec2 cell = floor(p * 9.0);

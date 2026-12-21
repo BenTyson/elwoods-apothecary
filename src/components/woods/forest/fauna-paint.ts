@@ -1336,3 +1336,19 @@ export function paintBirdSheet(): HTMLCanvasElement {
   rimRow(c, BIRD_W * BIRD_COLS, BIRD_H * BIRD_ROWS, 1, BIRD_PAD, 5);
   return c;
 }
+
+/**
+ * A blue jay's open wing seen from above, for the 3D bird: the shoulder at the bottom
+ * right, the wing reaching up the canvas, the trailing feathers to the left.
+ * Returns the canvas and where the shoulder and wrist sit, in pixels.
+ */
+export const JAY_WING_TEX = { w: 512, h: 512, shoulder: [440, 495] as [number, number], wristY: 333, scale: 5 };
+export function paintJayWingTexture(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = JAY_WING_TEX.w;
+  c.height = JAY_WING_TEX.h;
+  const g = c.getContext('2d')!;
+  g.scale(JAY_WING_TEX.scale, JAY_WING_TEX.scale);
+  jayWing(g, JAY_WING_TEX.shoulder[0] / JAY_WING_TEX.scale, JAY_WING_TEX.shoulder[1] / JAY_WING_TEX.scale, Math.PI / 2, 90, 0.6, 1);
+  return c;
+}

@@ -55,6 +55,13 @@ export function WoodsFooter() {
         <p className="mt-16 text-center text-xs tracking-[0.2em] text-gray-600">
           &copy; {new Date().getFullYear()} EL WOODS &middot; MADE BY HAND, IN THE TREES
         </p>
+        <p className="mt-4 text-center text-[10px] leading-relaxed text-gray-700">
+          Fox on the forest walk: model by PixelMannen (CC0), rigging and animation by tomkranis (
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline hover:text-gray-500">
+            CC BY 4.0
+          </a>
+          ), glTF by AsoboStudio and scurest.
+        </p>
       </div>
     </footer>
   );
