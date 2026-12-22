@@ -29,7 +29,7 @@ const vert = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 
-/** The inside face of the walls: old upright barn boards, limewash worn off them, plank wainscot below. */
+/** The inside face of the walls: hand-hewn logs chinked with lime, sooted high, damp and mossy low. */
 export function liningMaterial(shared: Shared, lamps: Lamps, top: number, wainscot = 1) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, ...lamps, uTop: { value: top }, uWains: { value: wainscot } },
@@ -43,36 +43,42 @@ export function liningMaterial(shared: Shared, lamps: Lamps, top: number, wainsc
         vec3 N = normalize(vN);
         float u = vLocal.x, v = vLocal.y - ${FLOOR.toFixed(3)};
         float n1 = sn01(vec2(u, v) * 1.7), n2 = sn01(vec2(u, v) * 7.0 + 3.0);
-        // old barn boards, upright, weathered and a little limewashed
-        float bw = 0.205;
-        float bi = floor((u + 10.0) / bw);
-        float bh = hash21(vec2(bi, 7.0));
-        float bf = fract((u + 10.0) / bw);
-        float grain = sn01(vec2(u * 70.0 + bi * 13.0, v * 1.4)) * 0.55 + sn01(vec2(u * 190.0 + bi * 5.0, v * 5.0)) * 0.45;
-        vec3 wood = mix(vec3(0.36, 0.25, 0.16), vec3(0.47, 0.36, 0.25), bh);
-        wood = mix(wood, vec3(0.42, 0.38, 0.33), step(0.72, bh) * 0.6);
-        wood *= 0.68 + 0.5 * grain;
-        // knots, nail heads where the boards meet the rails behind, and the dark gaps between boards
-        vec2 kq = vec2((bf - 0.3 - 0.4 * hash21(vec2(bi, 3.0))) * bw, v - (0.6 + 1.9 * hash21(vec2(bi, 4.0))));
-        float knot = smoothstep(0.035, 0.012, length(kq * vec2(1.0, 0.45))) * step(0.45, hash21(vec2(bi, 5.0)));
-        wood = mix(wood, vec3(0.16, 0.1, 0.06), knot * 0.85);
-        float nails = smoothstep(0.012, 0.006, length(vec2((bf - 0.5) * bw, mod(v - 0.35, 1.3) - 0.0)));
-        wood = mix(wood, vec3(0.1, 0.09, 0.08), nails * 0.8);
-        wood *= 0.35 + 0.65 * smoothstep(0.0, 0.05, bf) * smoothstep(1.0, 0.96, bf);
-        // old limewash, mostly worn away
-        float lime = smoothstep(0.55, 0.85, sn01(vec2(u * 0.8, v * 1.1) + 11.0)) * (0.45 + 0.55 * grain);
-        vec3 base = mix(wood, vec3(0.74, 0.68, 0.57) * (0.85 + 0.15 * n2), lime * 0.55);
-        base *= 1.0 - 0.3 * smoothstep(uTop - 1.4, uTop, vLocal.y) * n1;
-        // the wainscot: upright oak boards to a capping rail
-        float wy = 0.98;
-        float board = fract(v / 0.163);
-        float g = sn01(vec2(u * 2.5, v * 40.0)) * 0.5 + sn01(vec2(u * 30.0, v * 6.0)) * 0.5;
-        vec3 oak = vec3(0.26, 0.17, 0.1) * (0.72 + 0.4 * g) * (0.8 + 0.4 * hash21(vec2(floor(v / 0.163), 2.0))) * (0.45 + 0.55 * smoothstep(0.0, 0.08, board));
-        float wains = step(v, wy) * uWains;
-        base = mix(base, oak, wains);
-        base = mix(base, vec3(0.24, 0.16, 0.1) * (0.8 + 0.3 * g), step(abs(v - wy - 0.03), 0.04) * uWains);
+        // hand-hewn logs laid one on another, chinked with old lime between them: each log
+        // rounds away top and bottom, is adzed along its face, checked with long cracks, knotted
+        float lh = 0.255;
+        float wav = 0.025 * sin(u * 1.1 + floor(v / lh) * 2.3) + 0.012 * sin(u * 3.7 + floor(v / lh));
+        float vv = v + wav;
+        float li = floor(vv / lh);
+        float lf = fract(vv / lh);
+        float h1 = hash21(vec2(li, 7.0)), h2 = hash21(vec2(li, 13.0));
+        // the chinking: a band of cracked lime mortar, set back in shadow under the log above
+        float ch = 0.075 + 0.035 * sn01(vec2(u * 3.0, li));
+        float body = smoothstep(ch * 0.5, ch, lf) * smoothstep(1.0, 1.0 - ch * 0.45, lf);
+        float lfb = clamp((lf - ch * 0.75) / (1.0 - ch * 1.1), 0.0, 1.0);
+        float round_ = sqrt(max(sin(lfb * 3.14159), 0.0));
+        float grain = sn01(vec2(u * 3.0 + li * 17.0, lf * 22.0)) * 0.5 + sn01(vec2(u * 0.9 + li * 5.0, lf * 60.0)) * 0.5;
+        float adze = sn01(vec2(u * 9.0 + li * 3.0, lf * 2.0));
+        vec3 wood = mix(vec3(0.33, 0.22, 0.13), vec3(0.45, 0.33, 0.21), h1);
+        wood = mix(wood, vec3(0.4, 0.36, 0.3), step(0.78, h1) * 0.55); // a silvered old log here and there
+        wood *= 0.62 + 0.48 * grain;
+        wood *= 0.82 + 0.3 * adze;
+        // long checks running along the log, and knots
+        float chk = smoothstep(0.012, 0.0, abs(lf - 0.35 - 0.3 * h2 - 0.04 * sin(u * 2.0 + li))) * step(0.35, sn01(vec2(u * 1.3, li * 7.0)));
+        wood *= 1.0 - 0.7 * chk;
+        vec2 kq = vec2(fract(u * 0.55 + h2) - 0.5, (lf - 0.5) * lh * 2.2);
+        float knot = smoothstep(0.05, 0.015, length(kq * vec2(1.6, 1.0))) * step(0.55, hash21(vec2(floor(u * 0.55 + h2), li)));
+        wood = mix(wood, vec3(0.14, 0.09, 0.05), knot * 0.85);
+        // light falls on the top of each log's curve; it turns into shadow below
+        wood *= 0.38 + 0.78 * round_ * (0.75 + 0.25 * (1.0 - lfb));
+        vec3 chink = vec3(0.64, 0.58, 0.48) * (0.75 + 0.3 * sn01(vec2(u * 40.0, v * 40.0)));
+        chink *= 0.45 + 0.55 * smoothstep(1.0, 0.0, lf) ; // in shadow under the log above
+        chink = mix(chink, vec3(0.22, 0.17, 0.12), step(0.72, sn01(vec2(u * 6.0, li * 3.0))) * 0.6); // fallen out
+        vec3 base = mix(chink, wood, body);
+        // soot and age toward the top, damp and moss low down
+        base *= 1.0 - 0.32 * smoothstep(uTop - 1.6, uTop, vLocal.y) * n1;
+        base = mix(base, vec3(0.2, 0.26, 0.12), smoothstep(0.55, 0.85, n2) * smoothstep(0.5, 0.0, v) * 0.6);
         // the top plate
-        base = mix(base, vec3(0.22, 0.15, 0.09) * (0.75 + 0.4 * g), step(uTop - 0.24, vLocal.y));
+        base = mix(base, vec3(0.22, 0.15, 0.09) * (0.75 + 0.4 * grain), step(uTop - 0.24, vLocal.y));
         // the deep reveal round the windows and door: worn oak
         base = mix(base, vec3(0.3, 0.21, 0.13) * (0.8 + 0.3 * n2), step(abs(vLN.z), 0.5));
         vec3 col = base * lampLight(vWorld, N);
@@ -116,7 +122,8 @@ export function ceilingMaterial(shared: Shared, lamps: Lamps) {
  * The furnishings, instanced, each tinted by its instance colour. The kinds:
  * 0 wood, 1 coloured glass, 2 metal, 3 matte (cloth, paper, clay, leather), 4 drawer fronts,
  * 5 pressed specimens in frames, 6 tea tins, 7 flame, 8 braided rug, 9 open pages,
- * 10 rubble stone, 11 barrel, 12 old books, 13 an old map, 14 wicker.
+ * 10 rubble stone, 11 barrel, 12 old books, 13 an old map, 14 wicker, 15 a jar of loose-leaf
+ * tea, 16 burlap.
  */
 export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts: { side?: THREE.Side; plain?: boolean } = {}) {
   return new THREE.ShaderMaterial({
@@ -340,6 +347,38 @@ export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts
           float bd = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y));
           m = mix(m, vec3(0.3, 0.2, 0.1), step(abs(bd - 0.035), 0.005) * 0.8);
           base = m;
+        #elif KIND == 15
+          // a big glass jar of loose-leaf tea: the leaf showing through the glass up to where
+          // it's been filled, a kraft label tied on, a cork or a tin lid
+          float fres = pow(1.0 - abs(dot(N, V)), 2.0);
+          float level = 0.4 + 0.38 * fract(vSeed * 5.3);
+          float full = step(u.y, level);
+          vec2 lq2 = vec2(u.x * 70.0, u.y * 46.0);
+          float sp = sn01(lq2) * 0.6 + sn01(lq2 * 2.7 + 3.0) * 0.4;
+          float bloom = step(0.86, sn01(lq2 * 0.7 + vSeed * 30.0)) * step(0.4, fract(vSeed * 3.7)); // petals in some blends
+          vec3 tea = vC * (0.15 + 1.3 * sp * sp) * (0.7 + 0.3 * smoothstep(level, level - 0.2, u.y));
+          tea = mix(tea, mix(vec3(0.95, 0.85, 0.5), vec3(0.85, 0.45, 0.55), fract(vSeed * 11.0)), bloom * 0.8);
+          vec3 glassC = vec3(0.07, 0.07, 0.06);
+          base = mix(glassC, tea, full * 0.85);
+          emit = vec3(1.0, 0.86, 0.62) * fres * 0.25 + vec3(1.0, 0.9, 0.7) * smoothstep(0.08, 0.0, abs(u.x - 0.62)) * 0.12;
+          spec = 1.0;
+          float front = abs(u.x - 0.5) * 2.0;
+          float lab = step(0.86, front) * step(0.28, u.y) * step(u.y, 0.46);
+          vec2 lq = vec2((1.0 - front) / 0.14, (u.y - 0.28) / 0.18);
+          vec3 paper = vec3(0.68, 0.53, 0.34) * (0.85 + 0.15 * sn01(u * 40.0 + vSeed));
+          float ink = step(abs(lq.y - 0.55), 0.1) * step(0.12, lq.x) * step(lq.x, 0.88) * step(0.38, sn01(vec2(lq.x * 18.0 + vSeed * 40.0, 2.0)));
+          ink += step(abs(lq.y - 0.28), 0.05) * step(0.3, lq.x) * step(lq.x, 0.7) * 0.6;
+          float twine = smoothstep(0.012, 0.0, abs(u.y - 0.6)) ;
+          base = mix(base, mix(paper, vec3(0.18, 0.1, 0.05), ink * 0.85), lab);
+          base = mix(base, vec3(0.6, 0.48, 0.3), twine * 0.8);
+          float lid = step(0.9, u.y);
+          base = mix(base, fract(vSeed * 7.0) > 0.5 ? vec3(0.45, 0.31, 0.18) * (0.8 + 0.3 * sn01(u * 60.0)) : vec3(0.28, 0.26, 0.22) * (0.8 + 0.4 * sn01(u * 20.0)), lid);
+          emit *= 1.0 - max(max(lab, lid), full * 0.7);
+          spec *= 1.0 - max(lab, lid) * 0.8;
+        #elif KIND == 16
+          // a burlap sack: a coarse weave, stencilled
+          float wv = sn01(vec2(vWorld.x + vWorld.z, vWorld.y) * 160.0) * 0.5 + 0.5 * step(0.5, fract((vWorld.x + vWorld.z) * 90.0)) * step(0.5, fract(vWorld.y * 90.0));
+          base = vec3(0.55, 0.42, 0.26) * (0.7 + 0.4 * wv) * (0.85 + 0.2 * sn01(vWorld.xy * 9.0));
         #elif KIND == 14
           // a wicker basket, woven over and under
           float wx = u.x * 60.0, wy = u.y * 14.0;

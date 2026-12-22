@@ -16,7 +16,7 @@ import { Wordmark } from './Wordmark';
 const walls = [
   { key: 'plants', name: 'Plants', short: 'Plants', line: 'Living green things, potted and hung in the window light. Coming soon.', href: null, cta: '' },
   { key: 'clothes', name: 'Vintage & Upcycled Clothes', short: 'Vintage', line: 'Our vintage and upcycled pieces, mended and made new, live on Depop and Vinted.', href: null, cta: '' },
-  { key: 'tea', name: 'Teas', short: 'Teas', line: 'Small-batch blends, kept in tins by the hearth and steeped slowly.', href: '/tea', cta: 'Browse our teas' },
+  { key: 'tea', name: 'Teas', short: 'Teas', line: 'Small-batch blends and big jars of loose leaf, kept by the hearth and steeped slowly.', href: '/tea', cta: 'Browse our teas' },
   { key: 'roots', name: 'Herbarium', short: 'Herbarium', line: 'Old botanical plates, well-thumbed books, and the Wood Wide Web: every plant, every root.', href: '/roots', cta: 'Walk the Wood Wide Web' },
   { key: 'apothecary', name: 'Apothecary', short: 'Apothecary', line: 'A hundred little drawers of remedies, tinctures and the old ways.', href: '/browse', cta: 'Open the apothecary' },
   { key: 'crystals', name: 'Crystals', short: 'Crystals', line: 'Raw stones, towers and spheres older than stories, catching the candlelight.', href: '/crystals', cta: 'See the crystals' },

@@ -61,35 +61,50 @@ function Forest({ progress, gather, finds, entry, winter, quality = 'high' }: Fo
       <Sky live={live} shared={shared} />
       <Ground live={live} shared={shared} />
       <Trunks live={live} shared={shared} count={Math.round(1100 * scale)} />
-      <Branches live={live} shared={shared} count={Math.round(1100 * scale)} />
-      <Foliage live={live} shared={shared} layer="canopy" count={Math.round(760 * scale)} />
-      <Foliage live={live} shared={shared} layer="mid" count={Math.round(4000 * scale)} trunks={Math.round(1100 * scale)} />
-      <Foliage live={live} shared={shared} layer="shrub" count={Math.round(1500 * scale)} />
-      <Ferns live={live} shared={shared} count={Math.round(4200 * scale)} />
-      <Ferns live={live} shared={shared} count={Math.round(7000 * scale)} grass />
-      <Pines live={live} shared={shared} trunks={Math.round(1100 * scale)} />
       <Flowers live={live} shared={shared} count={Math.round(5200 * scale)} />
-      <Blooms live={live} shared={shared} count={Math.round(560 * scale)} />
-      <Creek live={live} shared={shared} />
-      <CreekStones live={live} shared={shared} />
-      <Bridge live={live} shared={shared} />
-      <Webs shared={shared} count={quality === 'low' ? 6 : 9} />
-      <Stones live={live} shared={shared} count={Math.round(240 * scale)} />
-      <Deer live={live} shared={shared} />
-      <Fox3D shared={shared} />
-      <Jay3D shared={shared} />
-      <Finds shared={shared} anchors={finds} />
       <Cottage shared={shared} entry={entry} />
-      <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
-      <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
-      <Mist live={live} shared={shared} />
-      <Shafts live={live} shared={shared} />
-      <Particles live={live} shared={shared} kind="motes" count={Math.round(900 * scale)} />
-      <Particles live={live} shared={shared} kind="leaves" count={Math.round(320 * scale)} />
+      {/* what can't be seen from inside the cottage (through its small windows, at night) is
+          set aside while you're in there, so turning round the room stays smooth */}
+      <Outdoors entry={entry}>
+        <Blooms live={live} shared={shared} count={Math.round(560 * scale)} />
+        <Pines live={live} shared={shared} trunks={Math.round(1100 * scale)} />
+        <Foliage live={live} shared={shared} layer="canopy" count={Math.round(760 * scale)} />
+        <Branches live={live} shared={shared} count={Math.round(1100 * scale)} />
+        <Foliage live={live} shared={shared} layer="mid" count={Math.round(4000 * scale)} trunks={Math.round(1100 * scale)} />
+        <Foliage live={live} shared={shared} layer="shrub" count={Math.round(1500 * scale)} />
+        <Ferns live={live} shared={shared} count={Math.round(4200 * scale)} />
+        <Ferns live={live} shared={shared} count={Math.round(7000 * scale)} grass />
+        <Creek live={live} shared={shared} />
+        <CreekStones live={live} shared={shared} />
+        <Bridge live={live} shared={shared} />
+        <Webs shared={shared} count={quality === 'low' ? 6 : 9} />
+        <Stones live={live} shared={shared} count={Math.round(240 * scale)} />
+        <Deer live={live} shared={shared} />
+        <Fox3D shared={shared} />
+        <Jay3D shared={shared} />
+        <Finds shared={shared} anchors={finds} />
+        <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
+        <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
+        <Mist live={live} shared={shared} />
+        <Shafts live={live} shared={shared} />
+        <Particles live={live} shared={shared} kind="motes" count={Math.round(900 * scale)} />
+        <Particles live={live} shared={shared} kind="leaves" count={Math.round(320 * scale)} />
+      </Outdoors>
       <Particles live={live} shared={shared} kind="fireflies" count={Math.round(260 * scale)} gather={gather} />
       {winter && <Particles live={live} shared={shared} kind="snow" count={Math.round(2600 * scale)} />}
     </>
   );
+}
+
+/** Hidden while the camera is all the way inside the cottage. */
+function Outdoors({ entry, children }: { entry?: React.MutableRefObject<EntryState>; children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (!g.current || !entry) return;
+    const inside = entry.current.k > 0.995 && entry.current.target > 0.5;
+    g.current.visible = !inside || (typeof window !== 'undefined' && (window as unknown as { __outsideAlways?: boolean }).__outsideAlways === true);
+  });
+  return <group ref={g}>{children}</group>;
 }
 
 /* ------------------------------------------------------------------------ */

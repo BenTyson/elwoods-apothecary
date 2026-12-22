@@ -410,6 +410,22 @@ export function onWall(i: number, u: number, v: number, off = 0.06) {
   return new THREE.Vector3(n.x * ap + t.x * u, v, n.z * ap + t.z * u);
 }
 
+/**
+ * How much fatter or thinner the great trunk is than a plain tube, at angle `a` round it and
+ * height `y`: fluted like an old oak, burred in places, flaring out into its roots at the floor.
+ */
+export function trunkGnarl(a: number, y: number) {
+  let f = 1 + 0.085 * Math.sin(5 * a + 0.35 * y) + 0.045 * Math.sin(11 * a - 0.8 * y + 1.3) + 0.03 * Math.sin(17 * a + 2.1 * y);
+  // burrs: swellings here and there
+  for (const [ba, by, bs] of [[0.9, 1.7, 0.16], [3.4, 2.6, 0.12], [5.2, 0.9, 0.14], [2.2, 3.6, 0.1], [4.4, 1.9, 0.09]]) {
+    const da = Math.atan2(Math.sin(a - ba), Math.cos(a - ba));
+    f += bs * Math.exp(-(da * da) / 0.05 - ((y - by) * (y - by)) / 0.09);
+  }
+  // the flare at the foot, with the flutes running down into it
+  f += Math.exp(-(y + 0.1) * 1.9) * (0.35 + 0.18 * Math.sin(5 * a));
+  return f;
+}
+
 /** A tapering tube along a curve. */
 export function tube(points: THREE.Vector3[], r0: number, r1: number, seg = 24, radial = 7) {
   const curve = new THREE.CatmullRomCurve3(points);

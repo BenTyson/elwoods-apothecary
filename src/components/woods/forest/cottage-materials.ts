@@ -313,7 +313,7 @@ export function doorMaterial(shared: Shared, lamps: Lamps, paint = new THREE.Vec
 
 export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 | 3 = 0) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...shared, ...lamps },
+    uniforms: { ...shared, ...lamps, uHollow: { value: new THREE.Vector3(0, -10, 0) } },
     defines: { KIND: kind },
     vertexShader: /* glsl */ `
       varying vec3 vWorld; varying vec3 vN;
@@ -326,6 +326,7 @@ export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 | 3 =
       ${common}
       ${lightGLSL}
       varying vec3 vWorld; varying vec3 vN;
+      uniform vec3 uHollow;
       void main() {
         vec3 N = normalize(vN);
         float f = sn01(vWorld.xz * 6.0 + vWorld.y * 1.3) * 0.5 + sn01(vec2(vWorld.x + vWorld.z, vWorld.y * 9.0)) * 0.5;
@@ -347,6 +348,40 @@ export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 | 3 =
           float furrow = sn01(vec2((vWorld.x + vWorld.z) * 7.0, vWorld.y * 0.9));
           vec3 base = vec3(0.3, 0.24, 0.19) * (0.5 + 0.6 * furrow) * (0.8 + 0.3 * f);
           base = mix(base, vec3(0.22, 0.32, 0.14), smoothstep(0.6, 0.85, f) * 0.5);
+          // the great trunk itself: thick plates of old bark split by deep fissures that wander
+          // up it, moss in the fissures and on its north side, pale lichen, and a hollow
+          vec2 dc = vWorld.xz - uHex2.zw;
+          float rc = length(dc);
+          float ang = atan(dc.y, dc.x);
+          // long ridges running up the trunk, wandering, splitting and joining, broken across
+          // here and there into plates
+          float wv = sn01(vec2(ang * 3.0, vWorld.y * 0.7)) * 2.2 + sn01(vec2(ang * 8.0, vWorld.y * 2.1)) * 0.7;
+          float xs = ang * 22.0 + wv * 1.1;
+          float cell = floor(xs), fx = fract(xs);
+          float fw = 0.16 + 0.16 * sn01(vec2(cell * 1.7, vWorld.y * 1.4));
+          float brk = smoothstep(0.035, 0.0, abs(fract(vWorld.y * 0.9 + hash21(vec2(cell, 3.0)) * 5.0) - 0.5) - 0.44) * step(0.4, hash21(vec2(cell, 9.0)));
+          float fis = smoothstep(0.0, fw, fx) * smoothstep(1.0, 1.0 - fw, fx) * (1.0 - brk * 0.85);
+          float ph = hash21(vec2(cell, floor(vWorld.y * 0.9 + hash21(vec2(cell, 3.0)) * 5.0)));
+          vec2 bp = vec2(xs, vWorld.y * 3.0);
+          vec3 plate = mix(vec3(0.2, 0.16, 0.12), vec3(0.32, 0.27, 0.22), ph) * (0.7 + 0.5 * sn01(bp * vec2(2.0, 4.0) + ph * 9.0));
+          plate *= 0.55 + 0.55 * sqrt(max(sin(fx * 3.14159), 0.0)); // each ridge rounds over
+          // rough and fibrous: fine splits running up, little cross-checks
+          plate *= 0.6 + 0.55 * sn01(vec2(fx * 5.0 + cell * 7.0, vWorld.y * 22.0));
+          plate *= 1.0 - 0.45 * step(0.8, sn01(vec2(fx * 3.0 + cell, vWorld.y * 9.0)));
+          vec3 trunkB = mix(vec3(0.035, 0.025, 0.018), plate, fis);
+          float moss = smoothstep(0.45, 0.75, sn01(vec2(ang * 2.0, vWorld.y * 0.9) + 4.0)) * (0.55 + 0.45 * sin(ang + 0.6)) * smoothstep(4.5, 0.5, vWorld.y);
+          trunkB = mix(trunkB, vec3(0.18, 0.27, 0.08) * (0.7 + 0.5 * sn01(bp * 6.0)), clamp(moss * (1.2 - fis * 0.6), 0.0, 1.0) * 0.85);
+          float lichen = step(0.82, sn01(bp * 1.3 + 2.0)) * fis;
+          trunkB = mix(trunkB, vec3(0.55, 0.58, 0.45), lichen * 0.5);
+          // the hollow, a little above head height, warm with something living in it
+          float hq = length(vec2(length(vWorld.xz - uHollow.xz) / 0.21, (vWorld.y - uHollow.y) / 0.3));
+          float hollow = smoothstep(1.0, 0.9, hq) * step(rc, 1.7);
+          float lip = smoothstep(1.35, 1.0, hq) * (1.0 - hollow) * step(rc, 1.7);
+          trunkB *= 1.0 + 0.35 * lip;
+          trunkB = mix(trunkB, vec3(0.05, 0.03, 0.02) + vec3(0.6, 0.32, 0.12) * smoothstep(0.9, 0.0, hq) * 0.5, hollow);
+          float onTrunk = smoothstep(2.2, 1.6, rc) * step(vWorld.y, 9.0);
+          base = mix(base, trunkB, onTrunk);
+          furrow = mix(furrow, 0.35 + 0.65 * fis, onTrunk);
           base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.55, 0.9, N.y) * 0.9 * (1.0 - cottageIn(vWorld)));
         #endif
         float lam = max(dot(N, uSunDir), 0.0);

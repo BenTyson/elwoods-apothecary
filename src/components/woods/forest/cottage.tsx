@@ -16,7 +16,7 @@ import { common, PATH_JS } from './glsl';
 import { COTTAGE, END_Z, type Shared } from './layout';
 import { rng } from './textures';
 import { glowMaterial, stoneGeometry, stoneMaterial } from './finds';
-import { AP, CUP, DOOR, FLOOR, IN_AP, PORCH, H, R, WALL_T, WARM, WIN, archPath, casingGeometry, merge, panelGeometry, porchRoofGeometry, roofGeometry, toWorld, tube, wallFrame, wallGeometry, type Hole } from './cottage-kit';
+import { AP, CUP, DOOR, FLOOR, IN_AP, PORCH, H, R, WALL_T, WARM, WIN, archPath, casingGeometry, merge, trunkGnarl, panelGeometry, porchRoofGeometry, roofGeometry, toWorld, tube, wallFrame, wallGeometry, type Hole } from './cottage-kit';
 import { barkMaterial, canopyMaterial, doorMaterial, emissive, glowSprite, thatchMaterial, wallMaterial, windowMaterial } from './cottage-materials';
 import { greeneryMaterial, growGreenery } from './cottage-vines';
 import { buildProps, lantern, logMaterial, smokeMaterial } from './cottage-props';
@@ -160,7 +160,24 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       const y = -0.3 + i * 1.75;
       trunkPts.push(new THREE.Vector3(Math.sin(i * 0.9) * 0.25, y, Math.cos(i * 1.3) * 0.2));
     }
-    const trunk = tube(trunkPts, 1.05, 0.6, 40, 18).g;
+    const trunk = (() => {
+      // a plain tube, then gnarled: fluted, burred and flared (see trunkGnarl)
+      const seg = 96,
+        radial = 54;
+      const { g, curve } = tube(trunkPts, 1.05, 0.6, seg, radial);
+      const p = g.attributes.position as THREE.BufferAttribute;
+      const c = new THREE.Vector3();
+      for (let v = 0; v < p.count; v++) {
+        const ring = Math.floor(v / (radial + 1));
+        curve.getPoint(ring / seg, c);
+        const dx = p.getX(v) - c.x,
+          dz = p.getZ(v) - c.z;
+        const f = trunkGnarl(Math.atan2(dz, dx), p.getY(v));
+        p.setXYZ(v, c.x + dx * f, p.getY(v), c.z + dz * f);
+      }
+      g.computeVertexNormals();
+      return g;
+    })();
     const branches: THREE.BufferGeometry[] = [trunk];
     const tips: THREE.Vector3[] = [];
     // great limbs leave the trunk just above the thatch and reach out over the eaves,
@@ -183,6 +200,14 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     }
     const treeGeo = merge(branches);
     const barkMat = barkMaterial(shared, lamps);
+    {
+      // the hollow in the trunk looks toward the door, a little to one side
+      const la = Math.PI / 2 + 0.5,
+        y = 2.0;
+      const fi = (y + 0.3) / 1.75,
+        rad = (1.05 - 0.45 * ((y + 0.3) / 12.25)) * trunkGnarl(la, y);
+      barkMat.uniforms.uHollow.value.copy(toWorld(Math.sin(fi * 0.9) * 0.25 + Math.cos(la) * rad, y, Math.cos(fi * 1.3) * 0.2 + Math.sin(la) * rad));
+    }
     const blob = new THREE.IcosahedronGeometry(1, 2);
     {
       const p = blob.attributes.position as THREE.BufferAttribute;

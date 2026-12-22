@@ -12,7 +12,7 @@
 // All in the cottage's own coordinates (+z out through the front door).
 import * as THREE from 'three';
 import type { Shared } from './layout';
-import { CEIL, CUP, FLOOR, H, IN_AP, RoofMesh, WALL_T, WIN, WINDOWS, holesOf, inWall, inYaw, panelGeometry, tube, merge, wallFrame, type Lamps } from './cottage-kit';
+import { CEIL, CUP, FLOOR, H, IN_AP, RoofMesh, WALL_T, WIN, WINDOWS, holesOf, inWall, inYaw, panelGeometry, trunkGnarl, tube, merge, wallFrame, type Lamps } from './cottage-kit';
 import { barkMaterial, emissive, glowSprite } from './cottage-materials';
 import { plateAtlas } from './cottage-plates';
 import { boardAtlas, boardMaterial, bulbMaterial, ceilingMaterial, plateMaterial, fireMaterial, furnishMaterial, innerGlassMaterial, liningMaterial, moonbeamMaterial, threadMaterial } from './cottage-room';
@@ -134,6 +134,8 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     book: furnishMaterial(shared, lamps, 12),
     map: furnishMaterial(shared, lamps, 13),
     wicker: furnishMaterial(shared, lamps, 14, { side: THREE.DoubleSide }),
+    teaJar: furnishMaterial(shared, lamps, 15),
+    burlap: furnishMaterial(shared, lamps, 16, { side: THREE.DoubleSide }),
     bark: barkMaterial(shared, lamps, 0),
     oak: barkMaterial(shared, lamps, 2),
     planks: barkMaterial(shared, lamps, 3),
@@ -647,6 +649,16 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       }
       beam(G.rod, M.matte, C('#b9a37a'), top.clone().setY(top.y + 0.06), top.clone().setY(top.y - 0.05), 0.012);
     }
+    // pots along the top of the hutch, ivy and pothos spilling down over the shelves
+    {
+      const out = wallFrame(i).n.clone().negate();
+      for (const x of [-2.0, -1.35, 1.3, 1.95]) {
+        put(i, G.pot, M.matte, C(['#a65a35', '#8f4a2c', '#b8693f'][Math.floor(r() * 3)]), x, 3.16 - FLOOR + 0.08, 0.3, 0.2, 0.16, 0.2);
+        const pt = inWall(i, x, 3.16 - FLOOR + 0.16, 0.3);
+        plant(pt, 0.12, 0.1, 0);
+        for (let k = 0; k < 3; k++) trail(pt.clone().addScaledVector(out, 0.12).add(new THREE.Vector3((r() - 0.5) * 0.15, 0, 0)), 0.5 + r() * 0.9, out);
+      }
+    }
     // an old barrel on the floor, a crate of bottles packed in straw
     put(i, G.barrel, M.barrel, C('#ffffff'), -1.85, 0.0, 1.0, 0.62, 0.82, 0.62, 0.4);
     put(i, G.cyl, M.wood, OAK, -1.85, 0.83, 1.0, 0.5, 0.02, 0.5);
@@ -716,27 +728,66 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       put(i, G.cyl, M.matte, C('#efe6cf'), x, 1.37 + hgt / 2, 0.3, 0.045, hgt, 0.045);
       put(i, G.cone, M.flame, C('#ffcf7a'), x, 1.39 + hgt + 0.03, 0.3, 0.022, 0.055, 0.022);
     }
-    // the tea shelves, left of the window: tins and jars of leaf
-    const sx = -1.95;
-    put(i, G.box, M.wood, DARK, sx, 1.25, 0.04, 0.95, 2.5, 0.05);
-    for (const s of [-1, 1]) put(i, G.box, M.wood, OAK, sx + s * 0.46, 1.25, 0.18, 0.05, 2.5, 0.32);
-    const leaf = ['#6b7a3a', '#3e4a24', '#8a5a2a', '#5a2c1a', '#a89a5a', '#2a3a20'];
-    for (let k = 0; k < 5; k++) {
-      const y = 0.15 + k * 0.5;
-      put(i, G.box, M.wood, OAK, sx, y, 0.18, 0.88, 0.035, 0.3);
-      let x = sx - 0.38;
-      while (x < sx + 0.36) {
-        const tin = r() < 0.55;
-        const w = tin ? 0.11 + r() * 0.03 : 0.12 + r() * 0.04;
-        const h = tin ? 0.15 + r() * 0.08 : 0.17 + r() * 0.06;
-        if (tin) put(i, G.cyl, M.tin, C(tinCols[Math.floor(r() * tinCols.length)]), x + w / 2, y + 0.02 + h / 2, 0.18, w, h, w);
-        else {
-          put(i, G.jar, M.glass, C(leaf[Math.floor(r() * leaf.length)]), x + w / 2, y + 0.02, 0.18, w, h, w);
-          put(i, G.cyl, M.matte, C('#a07a50'), x + w / 2, y + 0.02 + h * 0.96, 0.18, w * 0.82, 0.03, w * 0.82);
+    // shelves and shelves of tea: big glass jars of loose leaf, tins, a plant or two
+    const leaf = ['#7a9a3a', '#4f6a2a', '#3a2214', '#a5502a', '#d9b44a', '#8a1f2a', '#7a6aa0', '#6a8a4a', '#5a3a1e', '#c9a84a'];
+    const pots = ['#a65a35', '#b8693f', '#8f4a2c', '#d9cfb8'];
+    const out = wallFrame(i).n.clone().negate();
+    const teaShelf = (cx: number, w: number, y0: number, rows: number, rowH: number, dep = 0.34) => {
+      const top = y0 + rows * rowH;
+      put(i, G.box, M.wood, DARK, cx, top / 2, 0.03, w, top, 0.05);
+      for (const s of [-1, 1]) put(i, G.box, M.wood, OAK, cx + s * (w / 2 - 0.025), top / 2, dep / 2 + 0.02, 0.05, top, dep);
+      put(i, G.box, M.wood, OAK, cx, top + 0.03, dep / 2 + 0.03, w + 0.08, 0.06, dep + 0.06);
+      for (let k = 0; k < rows; k++) {
+        const y = y0 + k * rowH;
+        put(i, G.box, M.wood, OAK, cx, y, dep / 2 + 0.01, w - 0.06, 0.035, dep - 0.02);
+        let x = cx - w / 2 + 0.06;
+        while (x < cx + w / 2 - 0.16) {
+          const kind = r();
+          if (kind < 0.62) {
+            // a big jar of leaf
+            const jw = 0.15 + r() * 0.07;
+            const jh = Math.min(rowH - 0.07, 0.2 + r() * 0.12);
+            put(i, G.jar, M.teaJar, C(leaf[Math.floor(r() * leaf.length)]), x + jw / 2, y + 0.02, dep / 2 + (r() - 0.5) * 0.04, jw, jh, jw);
+            x += jw + 0.02;
+          } else if (kind < 0.88) {
+            // a short stack of tins
+            const tw = 0.1 + r() * 0.03;
+            const th = 0.12 + r() * 0.06;
+            put(i, G.cyl, M.tin, C(tinCols[Math.floor(r() * tinCols.length)]), x + tw / 2, y + 0.02 + th / 2, dep / 2, tw, th, tw);
+            if (r() < 0.5 && th * 2 < rowH - 0.06) put(i, G.cyl, M.tin, C(tinCols[Math.floor(r() * tinCols.length)]), x + tw / 2, y + 0.02 + th * 1.5, dep / 2, tw, th, tw);
+            x += tw + 0.02;
+          } else {
+            // a little potted plant, trailing over the shelf's edge
+            const pr = 0.06 + r() * 0.02;
+            put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), x + pr, y + 0.02 + pr * 0.65, dep / 2, pr * 2, pr * 1.3, pr * 2);
+            const pt = inWall(i, x + pr, y + 0.02 + pr * 1.3, dep / 2);
+            plant(pt, pr, 0.08, r() < 0.5 ? 0 : 1);
+            trail(pt.clone().addScaledVector(out, pr), 0.25 + r() * 0.35, out);
+            x += pr * 2 + 0.03;
+          }
         }
-        x += w + 0.025;
       }
+      // on top: a jar or two, and ivy spilling down the front
+      put(i, G.jar, M.teaJar, C(leaf[Math.floor(r() * leaf.length)]), cx - w * 0.25, top + 0.06, dep / 2, 0.2, 0.3, 0.2);
+      put(i, G.pot, M.matte, C('#a65a35'), cx + w * 0.2, top + 0.13, dep / 2, 0.18, 0.14, 0.18);
+      const pt = inWall(i, cx + w * 0.2, top + 0.2, dep / 2);
+      plant(pt, 0.1, 0.08, 0);
+      for (let k = 0; k < 3; k++) trail(pt.clone().addScaledVector(out, 0.1).add(new THREE.Vector3((r() - 0.5) * 0.12, 0, 0)), 0.5 + r() * 0.6, out);
+    };
+    // a tall dresser of tea left of the window, a narrower one right of the hearth,
+    // and a low cupboard of jars under the cups between the window and the hearth
+    teaShelf(-1.98, 1.12, 0.12, 6, 0.42);
+    teaShelf(2.3, 0.72, 0.12, 6, 0.42, 0.3);
+    teaShelf(0.02, 0.6, 0.12, 3, 0.4, 0.3);
+    // sacks of leaf on the floor, and a tea chest stencilled for the road
+    for (const [x, d, sc] of [[-1.25, 0.55, 1], [-1.45, 0.85, 0.8]] as [number, number, number][]) {
+      put(i, G.sph, M.burlap, C('#ffffff'), x, 0.22 * sc, d, 0.42 * sc, 0.48 * sc, 0.36 * sc);
+      put(i, G.cone, M.burlap, C('#ffffff'), x, 0.5 * sc, d, 0.22 * sc, 0.16 * sc, 0.2 * sc, 0, new THREE.Euler(Math.PI, 0, 0));
+      put(i, G.cyl, M.matte, C('#6f5a3a'), x, 0.44 * sc, d, 0.12 * sc, 0.03, 0.12 * sc);
     }
+    put(i, G.box, M.wood, C('#7a5a38'), 1.95, 0.22 + 0.0, 0.95, 0.5, 0.44, 0.42, 0.3);
+    put(i, G.box, M.page, PAPER, 1.95, 0.24, 0.95, 0.3, 0.16, 0.43, 0.3);
+    put(i, G.box, M.metal, IRON, 1.95, 0.42, 0.95, 0.51, 0.02, 0.43, 0.3);
     // under the window: a little round table set for tea, a stool either side
     const tx = -0.85;
     put(i, G.cyl, M.wood, OAK, tx, 0.7, 0.75, 0.75, 0.05, 0.75);
@@ -833,6 +884,51 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       plant(p.clone().setY(p.y + 0.1), 0.13, 0.08, 0);
       for (let k = 0; k < 4; k++) trail(p.clone().add(new THREE.Vector3((r() - 0.5) * 0.2, 0.08, (r() - 0.5) * 0.2)), 0.4 + r() * 0.6, new THREE.Vector3(r() - 0.5, 0, r() - 0.5).normalize());
     }
+    // plank shelves on iron brackets to the right of the window, crowded with pots
+    const potShelf = (x0: number, x1: number, y: number, d: number) => {
+      put(i, G.box, M.wood, OAK, (x0 + x1) / 2, y, d / 2, x1 - x0, 0.045, d);
+      for (const x of [x0 + 0.15, x1 - 0.15]) put(i, G.box, M.metal, IRON, x, y - 0.1, d / 2 - 0.02, 0.025, 0.2, d - 0.04, 0, new THREE.Euler(0.6, 0, 0));
+      let x = x0 + 0.05;
+      while (x < x1 - 0.14) {
+        const pr = 0.055 + r() * 0.045;
+        const h = pr * (1.2 + r() * 0.5);
+        put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), x + pr, y + 0.02 + h / 2, d / 2, pr * 2, h, pr * 2);
+        const top = inWall(i, x + pr, y + 0.02 + h, d / 2);
+        const kind = r();
+        if (kind < 0.35) {
+          plant(top, pr * 0.9, 0.06, 0);
+          trail(top.clone().addScaledVector(inward, pr), 0.35 + r() * 0.7, inward);
+        } else if (kind < 0.6) plant(top, 0, 0.25 + r() * 0.15, 6);
+        else if (kind < 0.8) plant(top.clone().setY(top.y + 0.04), pr * 1.2, 0.1, 1, r() < 0.5 ? ['#f2c4d2', '#fbf6ea', '#f3d27a'] : undefined);
+        else {
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2;
+            card(top.clone().add(new THREE.Vector3(Math.cos(a) * 0.035, 0.03, Math.sin(a) * 0.035)), new THREE.Vector3(Math.cos(a), 0.9, Math.sin(a)).normalize(), 4, C('#7f9a7a', 0.85 + r() * 0.3), 0.55);
+          }
+        }
+        x += pr * 2 + 0.04 + r() * 0.04;
+      }
+    };
+    for (const y of [1.05, 1.6, 2.15]) potShelf(0.62, 2.25, y, 0.26);
+    // a plant ladder leaning against the wall on the left, a pot on every rung
+    for (const s of [-1, 1]) beam(G.box, M.wood, PINE, inWall(i, -2.15 + s * 0.32, 0, 0.75), inWall(i, -2.15 + s * 0.32, 2.2, 0.12), 0.05, 0.035);
+    for (let k = 0; k < 4; k++) {
+      const t = (k + 0.6) / 4.6;
+      const y = t * 2.2,
+        d = 0.75 - t * 0.63;
+      put(i, G.box, M.wood, PINE, -2.15, y, d, 0.68, 0.03, 0.16);
+      for (const dx of [-0.17, 0.17]) {
+        const pr = 0.07 + r() * 0.025;
+        put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), -2.15 + dx, y + 0.015 + pr * 0.65, d, pr * 2, pr * 1.3, pr * 2);
+        const top = inWall(i, -2.15 + dx, y + pr * 1.3, d);
+        if (r() < 0.5) {
+          plant(top, pr, 0.07, 0);
+          trail(top.clone().addScaledVector(inward, pr), 0.3 + r() * 0.5, inward);
+        } else plant(top, 0, 0.22 + r() * 0.1, 6);
+      }
+    }
+    // ivy climbing the logs between them
+    for (const x of [-1.62, 0.55, 2.45]) ivyClimb(inWall(i, x, 0, 0.04), inWall(i, x + (r() - 0.5) * 0.4, 2.6, 0.04), inward, 34);
     // a brass watering can, and a crate of seedlings
     put(i, G.cyl, M.metal, BRASS, 0.85, 0.12, 0.55, 0.2, 0.24, 0.2);
     put(i, G.rod, M.metal, BRASS, 1.02, 0.2, 0.55, 0.025, 0.3, 0.025, 0, new THREE.Euler(0, 0, -0.9));
@@ -1227,7 +1323,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
       // along the tie beams, most of their length
       const t0 = 0.1 + r() * 0.3;
-      ivyLine(dir.clone().multiplyScalar(IN_AP * c0 - 0.3).setY(H + 0.2), dir.clone().multiplyScalar(1.2 + t0 * 2).setY(H + 0.2), 30, 0.9);
+      ivyLine(dir.clone().multiplyScalar(IN_AP * c0 - 0.3).setY(H + 0.2), dir.clone().multiplyScalar(1.2 + t0 * 2).setY(H + 0.2), 46, 1.2);
       // up the corner posts from the floor, the ivy thinning as it climbs
       if (k !== 1 && k !== 2) ivyClimb(dir.clone().multiplyScalar(IN_AP * c0 - 0.25).setY(FLOOR), dir.clone().multiplyScalar(IN_AP * c0 - 0.25).setY(H), dir.clone().negate(), 26);
       // a little way up the hip rafters
@@ -1239,7 +1335,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     for (let i = 0; i < 6; i++) {
       const x0 = -side / 2 + 0.2 + r() * 1.2;
       const x1 = side / 2 - 0.2 - r() * 1.2;
-      ivyLine(inWall(i, x0, H - FLOOR + 0.02, 0.2), inWall(i, x1, H - FLOOR + 0.02, 0.2), 24, 0.55);
+      ivyLine(inWall(i, x0, H - FLOOR + 0.02, 0.2), inWall(i, x1, H - FLOOR + 0.02, 0.2), 38, 0.8);
     }
     // round the tops of the windows, inside
     for (let i = 0; i < 6; i++)
@@ -1251,18 +1347,67 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     // the ivy climbing the great trunk, in two winding bands
     for (let band = 0; band < 2; band++) {
       const a0 = band * Math.PI + 0.6;
-      for (let k = 0; k < 260; k++) {
+      for (let k = 0; k < 420; k++) {
         const y = FLOOR + 0.2 + Math.pow(r(), 0.8) * (H + 0.6 - FLOOR);
         const tt = (y + 0.3) / 12.25;
         const fi = (y + 0.3) / 1.75;
         const cxx = Math.sin(fi * 0.9) * 0.25,
           czz = Math.cos(fi * 1.3) * 0.2;
-        const rad = 1.05 + (0.6 - 1.05) * tt + 0.05;
         const a = a0 + y * 0.9 + (r() - 0.5) * 0.7;
+        const rad = (1.05 + (0.6 - 1.05) * tt) * trunkGnarl(a, y) + 0.04;
         const nrm = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
         card(new THREE.Vector3(cxx + nrm.x * rad, y, czz + nrm.z * rad), nrm.clone().add(new THREE.Vector3(0, 0.2, 0)).normalize(), 0, green(), 0.65 + r() * 0.4);
       }
     }
+    // on the trunk: shelf fungi in tiers, moss round the flare of its foot, and in the hollow
+    // that looks toward the door, a cluster of little glowing mushrooms
+    {
+      const onTrunk = (a: number, y: number, off = 0) => {
+        const fi = (y + 0.3) / 1.75;
+        const tt = (y + 0.3) / 12.25;
+        const rad = (1.05 + (0.6 - 1.05) * tt) * trunkGnarl(a, y) + off;
+        return new THREE.Vector3(Math.sin(fi * 0.9) * 0.25 + Math.cos(a) * rad, y, Math.cos(fi * 1.3) * 0.2 + Math.sin(a) * rad);
+      };
+      const shelf = new THREE.CylinderGeometry(0.5, 0.5, 1, 18, 1, false, 0, Math.PI);
+      for (const [a0, y0, n] of [[0.4, 1.3, 4], [2.6, 2.3, 3], [4.3, 0.75, 3], [5.6, 2.9, 2]] as [number, number, number][])
+        for (let k = 0; k < n; k++) {
+          const a = a0 + (r() - 0.5) * 0.35;
+          const y = y0 + k * 0.13 + r() * 0.04;
+          const sz = 0.2 + r() * 0.12 - k * 0.03;
+          const p = onTrunk(a, y, -0.02);
+          // the half-disc's flat edge against the bark, its round edge out
+          const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a + Math.PI / 2);
+          at(shelf, M.matte, C(k % 2 ? '#c9a46a' : '#a87a48', 0.85 + r() * 0.3), p, new THREE.Vector3(sz, 0.035 + r() * 0.015, sz * 0.75), q);
+          at(shelf, M.matte, C('#e8d8b0'), p.clone().setY(y - 0.022), new THREE.Vector3(sz * 0.92, 0.008, sz * 0.7), q);
+        }
+      // moss over the flare and the roots' shoulders
+      for (let k = 0; k < 380; k++) {
+        const a = r() * Math.PI * 2;
+        const y = FLOOR + Math.pow(r(), 1.6) * 0.9;
+        const p = onTrunk(a, y, 0.02);
+        const nrm = new THREE.Vector3(Math.cos(a), 0.9, Math.sin(a)).normalize();
+        card(p, nrm, 1, C(r() < 0.5 ? '#3d5a24' : '#5a7a2e', 0.75 + r() * 0.35), 0.4 + r() * 0.35);
+      }
+      // the hollow's glowing mushrooms (it faces the door, a little to one side)
+      const ha = Math.PI / 2 + 0.5;
+      for (let k = 0; k < 7; k++) {
+        const a = ha + (r() - 0.5) * 0.22;
+        const y = 1.83 + r() * 0.08;
+        const p = onTrunk(a, y, -0.06 - r() * 0.04);
+        const hgt = 0.03 + r() * 0.05;
+        at(G.cyl, M.matte, C('#efe2c4'), p.clone().setY(y + hgt / 2), new THREE.Vector3(0.012, hgt, 0.012));
+        at(G.sph, M.flame, C('#ffd9a0'), p.clone().setY(y + hgt), new THREE.Vector3(0.05 + hgt * 0.4, 0.025, 0.05 + hgt * 0.4));
+      }
+      const hg = glowSprite('#ffb870', 0.7);
+      hg.position.copy(onTrunk(ha, 2.0, 0.08));
+      group.add(hg);
+      // and ivy reaching across from it
+      for (let k = 0; k < 40; k++) {
+        const a = ha + 0.3 + k * 0.012;
+        card(onTrunk(a, 2.3 + Math.sin(k * 0.3) * 0.15 + k * 0.008, 0.03), new THREE.Vector3(Math.cos(a), 0.2, Math.sin(a)).normalize(), 0, green(), 0.7);
+      }
+    }
+
     // moss on the roots, ferns and little mushrooms between them
     for (let k = 0; k < rootEnds.length; k++) {
       const e = rootEnds[k];
@@ -1298,8 +1443,43 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
         frond(p.clone().setY(p.y + 0.08), new THREE.Vector3(Math.cos(ra), 0, Math.sin(ra)), 0.45 + r() * 0.35, green(), -1.0);
       }
     }
-    // big ferns in pots by some of the corners
-    for (const k of [0, 3]) {
+    // pots on every window sill, ivy and string-of-pearls hanging from them
+    for (let i = 0; i < 6; i++)
+      for (const h of holesOf(i)) {
+        if (h.y <= 0.5) continue;
+        const sill = h.y - FLOOR;
+        const inward = wallFrame(i).n.clone().negate();
+        const n = 2 + Math.floor(r() * 2);
+        for (let k = 0; k < n; k++) {
+          const x = -h.x + (k - (n - 1) / 2) * (h.w / n) + (r() - 0.5) * 0.05;
+          const pr = 0.06 + r() * 0.03;
+          put(i, G.pot, M.matte, C(['#a65a35', '#b8693f', '#d9cfb8', '#8f4a2c'][Math.floor(r() * 4)]), x, sill + pr * 0.65, -0.08, pr * 2, pr * 1.3, pr * 2);
+          const pt = inWall(i, x, sill + pr * 1.3, -0.08);
+          const kind = r();
+          if (kind < 0.4) plant(pt, pr * 1.2, 0.1, r() < 0.5 ? 0 : 1, r() < 0.4 ? ['#f2c4d2', '#fbf6ea', '#e89ab4', '#f3d27a'] : undefined);
+          else if (kind < 0.7) plant(pt, 0, 0.18, 6);
+          else plant(pt, pr, 0.06, 1);
+          if (r() < 0.6) trail(pt.clone().addScaledVector(inward, pr + 0.04), 0.3 + r() * 0.5, inward);
+        }
+      }
+    // ferns hanging in baskets from the other tie beams too, a pothos trailing from one
+    for (const k of [1, 2, 5]) {
+      const a = (k * Math.PI) / 3 + 0.0;
+      const p = new THREE.Vector3(Math.cos(a) * 2.25, H - 0.62, Math.sin(a) * 2.25);
+      at(G.pot, M.matte, C('#b8693f'), p, new THREE.Vector3(0.26, 0.18, 0.26));
+      for (let j = 0; j < 3; j++) {
+        const ra = (j / 3) * Math.PI * 2;
+        beam(G.rod, M.matte, C('#b9a37a'), p.clone().add(new THREE.Vector3(Math.cos(ra) * 0.12, 0.07, Math.sin(ra) * 0.12)), p.clone().setY(H + 0.06), 0.008);
+      }
+      plant(p.clone().setY(p.y + 0.1), 0.14, 0.08, 0);
+      for (let j = 0; j < 7; j++) {
+        const ra = r() * Math.PI * 2;
+        const o = new THREE.Vector3(Math.cos(ra), 0, Math.sin(ra));
+        trail(p.clone().addScaledVector(o, 0.13).setY(p.y + 0.06), 0.4 + r() * 0.7, o);
+      }
+    }
+    // big ferns in pots by the corners
+    for (const k of [0, 3, 4, 5]) {
       const a = (k * Math.PI) / 3;
       fernPot(new THREE.Vector3(Math.cos(a) * 3.85, FLOOR, Math.sin(a) * 3.85), 0.4);
     }
