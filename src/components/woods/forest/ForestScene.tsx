@@ -183,11 +183,12 @@ function Driver({
   const { camera, gl, scene } = useThree();
   const p = useRef(progress.current);
   const look = useRef(new THREE.Vector3());
-  const pointer = useRef({ x: 0, y: 0 });
+  const pointer = useRef({ x: 0, y: 0, mouse: false });
   const bg = useMemo(() => new THREE.Color(), []);
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
+      pointer.current.mouse = e.pointerType === 'mouse';
       pointer.current.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.current.y = (e.clientY / window.innerHeight) * 2 - 1;
     };
@@ -339,11 +340,23 @@ function Driver({
       const cp = toWorld(Math.cos(R0.a) * rr, R0.y + Math.sin(now * 0.6) * 0.01, Math.sin(R0.a) * rr);
       camera.position.copy(cp);
       const lp = toWorld(Math.cos(R0.la) * R0.lr, R0.ly, Math.sin(R0.la) * R0.lr);
-      // a little look about with the pointer
-      look.current.copy(lp).add(new THREE.Vector3(0, -sway.current.y * 0.25, 0));
-      camera.lookAt(look.current);
-      const side = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-      look.current.addScaledVector(side, sway.current.x * 0.35);
+      // look about with the mouse: toward either edge of the screen turns your head that way
+      // (well round, the way you'd look along a wall), up and down a little; a touch screen
+      // keeps the gentle sway and turns by swiping instead
+      const dir = lp.clone().sub(cp);
+      if (pointer.current.mouse) {
+        const sx = sway.current.x,
+          sy = sway.current.y;
+        const yaw = -Math.sign(sx) * Math.pow(Math.abs(sx), 1.25) * 0.8;
+        dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        dir.y -= sy * 0.3 * Math.hypot(dir.x, dir.z);
+        look.current.copy(cp).add(dir);
+      } else {
+        look.current.copy(lp).add(new THREE.Vector3(0, -sway.current.y * 0.25, 0));
+        camera.lookAt(look.current);
+        const side = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+        look.current.addScaledVector(side, sway.current.x * 0.35);
+      }
     } else {
       // outside (and on the way in), the room waits at the door
       Object.assign(R0, { a: Math.PI / 2, r: AP - INSIDE.door, y: INSIDE.eye, la: -Math.PI / 2, lr: 1.15, ly: INSIDE.lookUp });

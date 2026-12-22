@@ -123,7 +123,7 @@ export function ceilingMaterial(shared: Shared, lamps: Lamps) {
  * 0 wood, 1 coloured glass, 2 metal, 3 matte (cloth, paper, clay, leather), 4 drawer fronts,
  * 5 pressed specimens in frames, 6 tea tins, 7 flame, 8 braided rug, 9 open pages,
  * 10 rubble stone, 11 barrel, 12 old books, 13 an old map, 14 wicker, 15 a jar of loose-leaf
- * tea, 16 burlap.
+ * tea, 16 burlap, 17 cloth.
  */
 export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts: { side?: THREE.Side; plain?: boolean } = {}) {
   return new THREE.ShaderMaterial({
@@ -379,6 +379,44 @@ export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts
           // a burlap sack: a coarse weave, stencilled
           float wv = sn01(vec2(vWorld.x + vWorld.z, vWorld.y) * 160.0) * 0.5 + 0.5 * step(0.5, fract((vWorld.x + vWorld.z) * 90.0)) * step(0.5, fract(vWorld.y * 90.0));
           base = vec3(0.55, 0.42, 0.26) * (0.7 + 0.4 * wv) * (0.85 + 0.2 * sn01(vWorld.xy * 9.0));
+        #elif KIND == 17
+          // cloth: a fine weave, and by the garment one of plaid, stripes, a small print, denim,
+          // corduroy, a cable knit or plain linen; deeper in the folds, a hem band at the bottom
+          vec3 lp = vLocal;
+          float pat = floor(fract(vSeed * 7.13) * 7.0);
+          vec2 q = vec2(lp.x + lp.z * 0.6, lp.y);
+          float weave = 0.9 + 0.1 * step(0.5, fract(q.x * 220.0)) * step(0.5, fract(q.y * 220.0)) + 0.06 * sn01(q * 90.0);
+          vec3 c2 = vC.gbr * 0.7 + 0.15;
+          vec3 cc = vC;
+          if (pat < 1.0) {
+            // plaid: two crossing bands of a second colour and a fine dark line
+            float bx = step(0.62, fract(q.x * 5.0)), by = step(0.62, fract(q.y * 5.0));
+            cc = mix(vC, c2, (bx + by) * 0.35);
+            cc *= 1.0 - 0.35 * max(step(0.94, fract(q.x * 5.0 + 0.3)), step(0.94, fract(q.y * 5.0 + 0.3)));
+          } else if (pat < 2.0) {
+            cc = mix(vC, vec3(0.88, 0.84, 0.74), step(0.72, fract(q.x * 9.0)) * 0.8);
+          } else if (pat < 3.0) {
+            // a little floral sprig print
+            vec2 g = fract(q * vec2(14.0, 12.0) + vec2(0.5 * step(0.5, fract(q.y * 6.0)), 0.0)) - 0.5;
+            float f = smoothstep(0.16, 0.1, length(g));
+            cc = mix(vC, mix(vec3(0.92, 0.86, 0.72), vec3(0.75, 0.3, 0.3), step(0.5, hash21(floor(q * vec2(14.0, 12.0))))), f * 0.85);
+          } else if (pat < 4.0) {
+            // denim: an indigo twill, faded where it wears
+            cc = vec3(0.16, 0.22, 0.36) * (0.8 + 0.3 * step(0.5, fract((q.x + q.y) * 160.0))) * (0.85 + 0.4 * sn01(q * 4.0));
+          } else if (pat < 5.0) {
+            // corduroy wales
+            cc = vC * (0.7 + 0.35 * sin(q.x * 300.0) * 0.5 + 0.15);
+          } else if (pat < 6.0) {
+            // a cable knit
+            float cab = abs(fract(q.x * 7.0) - 0.5);
+            float twist = sin(q.y * 40.0 + step(0.5, fract(q.x * 3.5)) * 3.14);
+            cc = vC * (0.7 + 0.4 * smoothstep(0.1, 0.45, cab + twist * 0.08)) * (0.85 + 0.25 * step(0.5, fract(q.y * 70.0)));
+          }
+          base = cc * weave * (0.85 + 0.2 * sn01(q * 7.0 + vSeed * 9.0));
+          // a hem band
+          base *= 1.0 - 0.25 * step(lp.y, 0.035);
+          // shade the folds: faces turned away darken more than plain lambert would
+          base *= 0.75 + 0.35 * abs(dot(N, V));
         #elif KIND == 14
           // a wicker basket, woven over and under
           float wx = u.x * 60.0, wy = u.y * 14.0;

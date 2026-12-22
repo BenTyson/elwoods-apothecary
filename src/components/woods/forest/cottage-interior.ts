@@ -135,6 +135,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     map: furnishMaterial(shared, lamps, 13),
     wicker: furnishMaterial(shared, lamps, 14, { side: THREE.DoubleSide }),
     teaJar: furnishMaterial(shared, lamps, 15),
+    cloth: furnishMaterial(shared, lamps, 17, { side: THREE.DoubleSide }),
     burlap: furnishMaterial(shared, lamps, 16, { side: THREE.DoubleSide }),
     bark: barkMaterial(shared, lamps, 0),
     oak: barkMaterial(shared, lamps, 2),
@@ -148,6 +149,11 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     sph: new THREE.SphereGeometry(0.5, 16, 12),
     cone: new THREE.ConeGeometry(0.5, 1, 12),
     pot: new THREE.CylinderGeometry(0.5, 0.36, 1, 16),
+    // more pots, centred like the cylinders: one with a thick rim, a round-bellied urn, a low bowl
+    potRim: lathe([[0, 0], [0.36, 0], [0.42, 0.7], [0.42, 0.74], [0.5, 0.76], [0.52, 1], [0.44, 1], [0.44, 0.8], [0, 0.8]], 20).translate(0, -0.5, 0),
+    urn: lathe([[0, 0], [0.3, 0], [0.34, 0.06], [0.5, 0.4], [0.47, 0.72], [0.36, 0.9], [0.4, 1], [0.34, 1], [0, 0.9]], 20).translate(0, -0.5, 0),
+    form: lathe([[0, 0], [0.13, 0.0], [0.16, 0.08], [0.15, 0.22], [0.13, 0.32], [0.18, 0.46], [0.19, 0.52], [0.16, 0.6], [0.09, 0.66], [0.05, 0.7], [0, 0.7]], 24),
+    bowl: lathe([[0, 0], [0.3, 0], [0.46, 0.35], [0.5, 1], [0.45, 1], [0, 0.85]], 20).translate(0, -0.5, 0),
     bottle: lathe([
       [0, 0],
       [0.5, 0],
@@ -256,6 +262,23 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       else card(q2, nrm, kind, green().multiplyScalar(0.75 + nrm.y * 0.35), (kind === 1 ? 0.7 : 0.9) + r() * 0.5);
     }
   };
+  /** A pot of some kind, no two alike: terracotta plain or rimmed, glazed stoneware, a cream
+   *  urn, a wicker basket, copper or galvanised tin, a low bowl. Centred at p, w across, h high. */
+  const TERRA = ['#a65a35', '#b8693f', '#8f4a2c', '#c27a52', '#9a5030'];
+  const GLAZE = ['#2f5a5a', '#2a3f6a', '#7a8a6a', '#e8e0cc', '#c9a03a', '#8a3a22', '#3a4a3a', '#d8c8b0'];
+  const anyPot = (p: THREE.Vector3, w: number, h: number, q = new THREE.Quaternion()) => {
+    const k = r();
+    const s = new THREE.Vector3(w, h, w);
+    if (k < 0.24) at(G.pot, M.matte, C(TERRA[Math.floor(r() * TERRA.length)], 0.85 + r() * 0.25), p, s, q);
+    else if (k < 0.44) at(G.potRim, M.matte, C(TERRA[Math.floor(r() * TERRA.length)], 0.85 + r() * 0.25), p, s, q);
+    else if (k < 0.62) at(r() < 0.5 ? G.potRim : G.cyl, M.metal, C(GLAZE[Math.floor(r() * GLAZE.length)], 0.8), p, s, q);
+    else if (k < 0.72) at(G.urn, M.matte, C(r() < 0.5 ? '#e6dcc6' : '#cfc2a6'), p, s.multiplyScalar(1.05), q);
+    else if (k < 0.82) at(G.pot, M.wicker, C('#ffffff'), p, s, q);
+    else if (k < 0.9) at(G.cyl, M.metal, C(r() < 0.5 ? '#b87333' : '#8e969a'), p, s, q);
+    else at(G.bowl, M.matte, C(r() < 0.5 ? '#d9d4c8' : '#6a5a4a'), p, new THREE.Vector3(w * 1.25, h * 0.7, w * 1.25), q);
+  };
+  /** The same, by wall: centred at (x, y, d) on wall i. */
+  const potOn = (i: number, x: number, y: number, d: number, w: number, h: number) => anyPot(inWall(i, x, y, d), w, h);
   /** Ivy trailing down from p, swinging out a little. */
   const trail = (p: THREE.Vector3, len: number, out: THREE.Vector3) => {
     const n = Math.round(len * 26);
@@ -593,7 +616,8 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     for (let row = 0; row < 6; row++)
       for (let c = 0; c < 7; c++) put(i, G.box, M.drawer, sage.clone().multiplyScalar(0.92 + ((row + c) % 3) * 0.06), -0.9 + c * 0.3, 1.2 + row * 0.235, 0.37, 0.28, 0.215, 0.025);
     // open shelves, and what stands on them
-    const glassCols = ['#8a4a14', '#a8641e', '#28406e', '#3c5f2f', '#6a1f24', '#c7b48a', '#2f6b6a'];
+    // old apothecary glass: mostly amber, some near-black cobalt, bottle green and smoke
+    const glassCols = ['#6a3510', '#7a4012', '#5a2a0c', '#8a4a16', '#4a220a', '#6e3a14', '#7f4510', '#1a2238', '#142418', '#1c1612'];
     let glows = 0;
     for (const s of [-1, 1]) {
       for (let k = 0; k < 4; k++) {
@@ -653,7 +677,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     {
       const out = wallFrame(i).n.clone().negate();
       for (const x of [-2.0, -1.35, 1.3, 1.95]) {
-        put(i, G.pot, M.matte, C(['#a65a35', '#8f4a2c', '#b8693f'][Math.floor(r() * 3)]), x, 3.16 - FLOOR + 0.08, 0.3, 0.2, 0.16, 0.2);
+        potOn(i, x, 3.16 - FLOOR + 0.08, 0.3, 0.2, 0.16);
         const pt = inWall(i, x, 3.16 - FLOOR + 0.16, 0.3);
         plant(pt, 0.12, 0.1, 0);
         for (let k = 0; k < 3; k++) trail(pt.clone().addScaledVector(out, 0.12).add(new THREE.Vector3((r() - 0.5) * 0.15, 0, 0)), 0.5 + r() * 0.9, out);
@@ -716,17 +740,30 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     put(i, G.sph, M.metal, IRON, hx + 0.12, 0.3, 0.32, 0.3, 0.24, 0.3);
     put(i, G.cone, M.metal, IRON, hx - 0.06, 0.36, 0.32, 0.05, 0.16, 0.05, 0, new THREE.Euler(0, 0, 0.9));
     put(i, G.hook, M.metal, IRON, hx + 0.12, 0.42, 0.32, 0.22, 0.2, 0.22);
-    // on the mantel: a teapot, tins, candles
+    // on the mantel and a second shelf above it on the chimney breast: big jars of loose leaf
     const tinCols = ['#2f4a35', '#7a2a24', '#23364f', '#b38b3c', '#5b3550', '#3b5b55'];
-    put(i, G.sph, M.matte, C('#e6dcc6'), hx - 0.5, 1.45, 0.3, 0.2, 0.17, 0.2);
-    put(i, G.cone, M.matte, C('#e6dcc6'), hx - 0.37, 1.47, 0.3, 0.04, 0.12, 0.04, 0, new THREE.Euler(0, 0, -0.9));
-    put(i, G.sph, M.matte, C('#e6dcc6'), hx - 0.5, 1.55, 0.3, 0.035, 0.035, 0.035);
-    put(i, G.ring, M.matte, C('#e6dcc6'), hx - 0.63, 1.46, 0.3, 0.12, 0.12, 0.3);
-    for (let k = 0; k < 4; k++) put(i, G.cyl, M.tin, C(tinCols[k]), hx - 0.15 + k * 0.17, 1.46, 0.3, 0.12, 0.19, 0.12);
-    for (const x of [hx + 0.62, hx + 0.75]) {
+    const mantelLeaf = ['#7a9a3a', '#3a2214', '#a5502a', '#d9b44a', '#8a1f2a', '#6a8a4a', '#5a3a1e', '#c9a84a', '#4f6a2a'];
+    const jarRow = (x0: number, x1: number, y: number, d: number, hMax: number) => {
+      let x = x0;
+      while (x < x1 - 0.12) {
+        const jw = 0.17 + r() * 0.06;
+        const jh = hMax * (0.75 + r() * 0.25);
+        put(i, G.jar, M.teaJar, C(mantelLeaf[Math.floor(r() * mantelLeaf.length)]), x + jw / 2, y, d + (r() - 0.5) * 0.03, jw, jh, jw);
+        x += jw + 0.025;
+      }
+    };
+    jarRow(hx - 0.86, hx + 0.56, 1.37, 0.31, 0.34);
+    for (const x of [hx + 0.66, hx + 0.8]) {
       const hgt = 0.18 + r() * 0.12;
       put(i, G.cyl, M.matte, C('#efe6cf'), x, 1.37 + hgt / 2, 0.3, 0.045, hgt, 0.045);
       put(i, G.cone, M.flame, C('#ffcf7a'), x, 1.39 + hgt + 0.03, 0.3, 0.022, 0.055, 0.022);
+    }
+    put(i, G.box, M.wood, OAK, hx, 1.98, 0.48, 1.42, 0.06, 0.3);
+    for (const sx of [-0.5, 0.5]) put(i, G.box, M.metal, IRON, hx + sx, 1.86, 0.4, 0.03, 0.22, 0.14, 0, new THREE.Euler(0.55, 0, 0));
+    jarRow(hx - 0.66, hx + 0.68, 2.01, 0.47, 0.36);
+    {
+      const out = wallFrame(i).n.clone().negate();
+      for (let k = 0; k < 3; k++) trail(inWall(i, hx - 0.6 + k * 0.6 + (r() - 0.5) * 0.2, 2.03, 0.62), 0.35 + r() * 0.4, out);
     }
     // shelves and shelves of tea: big glass jars of loose leaf, tins, a plant or two
     const leaf = ['#7a9a3a', '#4f6a2a', '#3a2214', '#a5502a', '#d9b44a', '#8a1f2a', '#7a6aa0', '#6a8a4a', '#5a3a1e', '#c9a84a'];
@@ -759,7 +796,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
           } else {
             // a little potted plant, trailing over the shelf's edge
             const pr = 0.06 + r() * 0.02;
-            put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), x + pr, y + 0.02 + pr * 0.65, dep / 2, pr * 2, pr * 1.3, pr * 2);
+            potOn(i, x + pr, y + 0.02 + pr * 0.65, dep / 2, pr * 2, pr * 1.3);
             const pt = inWall(i, x + pr, y + 0.02 + pr * 1.3, dep / 2);
             plant(pt, pr, 0.08, r() < 0.5 ? 0 : 1);
             trail(pt.clone().addScaledVector(out, pr), 0.25 + r() * 0.35, out);
@@ -840,7 +877,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       while (x < wx + 0.78) {
         const rad = 0.07 + r() * 0.06;
         const h = rad * (1.3 + r() * 0.4);
-        put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), x + rad, y + 0.02 + h / 2, d + (r() - 0.5) * 0.05, rad * 2, h, rad * 2);
+        potOn(i, x + rad, y + 0.02 + h / 2, d + (r() - 0.5) * 0.05, rad * 2, h);
         const top = inWall(i, x + rad, y + 0.02 + h, d);
         const kind = r();
         if (kind < 0.3) plant(top, 0.0, 0.5, 6);
@@ -859,30 +896,103 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
         x += rad * 2 + 0.06 + r() * 0.05;
       }
     }
-    // a big leafy plant in a tall pot in the corner
-    put(i, G.pot, M.matte, C('#8f4a2c'), 1.75, 0.22, 0.6, 0.48, 0.44, 0.48);
-    const base = inWall(i, 1.75, 0.44, 0.6);
-    for (let k = 0; k < 7; k++) {
-      const a = r() * Math.PI * 2;
-      const hgt = 0.6 + r() * 1.0;
-      const tip = base.clone().add(new THREE.Vector3(Math.cos(a) * 0.35, hgt, Math.sin(a) * 0.35));
-      beam(G.rod, M.matte, C('#4a5a2a'), base, tip, 0.02);
-      for (let j = 0; j < 3; j++) card(tip.clone().add(new THREE.Vector3((r() - 0.5) * 0.15, (r() - 0.5) * 0.1, (r() - 0.5) * 0.15)), new THREE.Vector3(Math.cos(a), 0.4, Math.sin(a)).normalize(), 1, green(), 2.4 + r() * 0.8);
+    // big plants in big pots on the floor: a monstera, a fiddle-leaf fig, a snake plant, a palm
+    const upv = new THREE.Vector3(0, 1, 0);
+    const bigPot = (x: number, d: number, w: number, h: number) => {
+      potOn(i, x, h / 2, d, w, h);
+      return inWall(i, x, h * 0.92, d);
+    };
+    {
+      // monstera: stems arching out from the pot, each with one great leaf
+      const base = bigPot(1.75, 0.62, 0.5, 0.42);
+      for (let k = 0; k < 11; k++) {
+        const a = (k / 11) * Math.PI * 2 + r() * 0.4;
+        const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+        const tip = base.clone().addScaledVector(dir, 0.25 + r() * 0.35).addScaledVector(upv, 0.35 + r() * 0.7);
+        const mid = base.clone().lerp(tip, 0.5).addScaledVector(upv, 0.12);
+        beam(G.rod, M.matte, C('#4a5a2a'), base, mid, 0.018);
+        beam(G.rod, M.matte, C('#4a5a2a'), mid, tip, 0.016);
+        card(tip, dir.clone().multiplyScalar(0.7).add(upv).normalize(), 1, C(r() < 0.5 ? '#2f5a24' : '#3d6a2a', 0.85 + r() * 0.3), 3.2 + r() * 1.0);
+      }
     }
-    // hanging planters on ropes from the ceiling, ivy trailing down
+    {
+      // fiddle-leaf fig: a slim trunk, big leaves crowding its top
+      const base = bigPot(-1.62, 1.22, 0.44, 0.4);
+      const top = base.clone().add(new THREE.Vector3(0.05, 1.35, -0.03));
+      beam(G.rod, M.wood, C('#6a5a44'), base, top, 0.04);
+      for (let k = 0; k < 34; k++) {
+        const t = 0.45 + r() * 0.6;
+        const p = base.clone().lerp(top, Math.min(t, 1)).add(new THREE.Vector3((r() - 0.5) * 0.45 * t, (r() - 0.3) * 0.15, (r() - 0.5) * 0.45 * t));
+        const n = new THREE.Vector3(r() - 0.5, 0.6, r() - 0.5).normalize();
+        card(p, n, 1, C(r() < 0.5 ? '#2c4a1e' : '#3a5a26', 0.8 + r() * 0.3), 2.0 + r() * 0.7);
+      }
+    }
+    {
+      // snake plant: stiff upright blades, dark banded green with pale edges
+      const base = bigPot(0.62, 0.95, 0.34, 0.3);
+      for (let k = 0; k < 11; k++) {
+        const a = r() * Math.PI * 2;
+        const off = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(r() * 0.09);
+        const hgt = 0.45 + r() * 0.5;
+        const lean = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.08);
+        const face = new THREE.Vector3(Math.cos(a + 1.57), 0, Math.sin(a + 1.57));
+        for (let j = 0; j < 9; j++) {
+          const t = j / 9;
+          const p = base.clone().add(off).addScaledVector(upv, t * hgt).addScaledVector(lean, t * t);
+          card(p, face, 4, C(j % 2 ? '#2f4a26' : '#3f5f2e', 0.85 + r() * 0.2), 0.9 - t * 0.5, 0);
+        }
+      }
+    }
+    {
+      // a parlour palm, its fronds arching low over the front of the stand
+      const base = bigPot(-0.6, 1.4, 0.38, 0.34);
+      plant(base, 0, 0.62, 6);
+      plant(base.clone().setY(base.y + 0.15), 0, 0.45, 6);
+    }
+    // hanging planters on hooks in the ceiling beams, at different heights: macramé, chains,
+    // a basket, a copper pot, a glazed one
     for (const [x, y, d] of [
       [-1.75, 2.15, 0.45],
       [0.6, 2.35, 0.5],
       [1.55, 2.05, 1.1],
+      [-1.1, 1.9, 1.55],
+      [1.0, 1.75, 1.7],
+      [-2.2, 2.4, 1.05],
+      [2.2, 2.3, 0.35],
     ]) {
       const p = inWall(i, x, y, d);
-      put(i, G.pot, M.matte, C(pots[Math.floor(r() * 3)]), x, y, d, 0.24, 0.18, 0.24);
-      for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI * 2;
-        beam(G.rod, M.matte, C('#c9b48a'), p.clone().add(new THREE.Vector3(Math.cos(a) * 0.1, 0.06, Math.sin(a) * 0.1)), p.clone().setY(H + 0.2), 0.008);
+      const w = 0.2 + r() * 0.1;
+      anyPot(p, w, w * 0.75);
+      const hook = new THREE.Vector3(p.x, H + 0.2, p.z);
+      at(G.hook, M.metal, IRON, hook.clone().setY(hook.y - 0.04), new THREE.Vector3(0.06, 0.06, 0.06), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0)));
+      const ropes = r() < 0.5 ? 3 : 4;
+      for (let k = 0; k < ropes; k++) {
+        const a = (k / ropes) * Math.PI * 2;
+        const rim = p.clone().add(new THREE.Vector3(Math.cos(a) * w * 0.48, w * 0.3, Math.sin(a) * w * 0.48));
+        const knot = p.clone().add(new THREE.Vector3(Math.cos(a) * w * 0.25, w * 1.4, Math.sin(a) * w * 0.25));
+        beam(G.rod, M.matte, C('#d8c8a0'), rim, knot, 0.009);
+        beam(G.rod, M.matte, C('#d8c8a0'), knot, hook.clone().setY(hook.y - 0.08), 0.008);
       }
-      plant(p.clone().setY(p.y + 0.1), 0.13, 0.08, 0);
-      for (let k = 0; k < 4; k++) trail(p.clone().add(new THREE.Vector3((r() - 0.5) * 0.2, 0.08, (r() - 0.5) * 0.2)), 0.4 + r() * 0.6, new THREE.Vector3(r() - 0.5, 0, r() - 0.5).normalize());
+      const kind = r();
+      if (kind < 0.55) {
+        plant(p.clone().setY(p.y + w * 0.4), w * 0.55, 0.07, 0);
+        for (let k = 0; k < 5; k++) trail(p.clone().add(new THREE.Vector3((r() - 0.5) * w, w * 0.35, (r() - 0.5) * w)), 0.4 + r() * 0.8, new THREE.Vector3(r() - 0.5, 0, r() - 0.5).normalize());
+      } else if (kind < 0.8) {
+        // a fern spilling over
+        const n = 12;
+        for (let k = 0; k < n; k++) {
+          const ra = (k / n) * Math.PI * 2 + r() * 0.3;
+          frond(p.clone().setY(p.y + w * 0.35), new THREE.Vector3(Math.cos(ra), 0, Math.sin(ra)), 0.35 + r() * 0.25, green(), -0.8);
+        }
+      } else {
+        // string of pearls: long fine strands
+        for (let k = 0; k < 9; k++) {
+          const o = new THREE.Vector3(r() - 0.5, 0, r() - 0.5).normalize();
+          const st = p.clone().addScaledVector(o, w * 0.45).setY(p.y + w * 0.3);
+          const len = 0.5 + r() * 0.7;
+          for (let j = 0; j < 16; j++) card(st.clone().add(new THREE.Vector3(o.x * 0.02, -j * (len / 16), o.z * 0.02)), o, 1, C('#7f9a62'), 0.28);
+        }
+      }
     }
     // plank shelves on iron brackets to the right of the window, crowded with pots
     const potShelf = (x0: number, x1: number, y: number, d: number) => {
@@ -892,7 +1002,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       while (x < x1 - 0.14) {
         const pr = 0.055 + r() * 0.045;
         const h = pr * (1.2 + r() * 0.5);
-        put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), x + pr, y + 0.02 + h / 2, d / 2, pr * 2, h, pr * 2);
+        potOn(i, x + pr, y + 0.02 + h / 2, d / 2, pr * 2, h);
         const top = inWall(i, x + pr, y + 0.02 + h, d / 2);
         const kind = r();
         if (kind < 0.35) {
@@ -919,7 +1029,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       put(i, G.box, M.wood, PINE, -2.15, y, d, 0.68, 0.03, 0.16);
       for (const dx of [-0.17, 0.17]) {
         const pr = 0.07 + r() * 0.025;
-        put(i, G.pot, M.matte, C(pots[Math.floor(r() * pots.length)]), -2.15 + dx, y + 0.015 + pr * 0.65, d, pr * 2, pr * 1.3, pr * 2);
+        potOn(i, -2.15 + dx, y + 0.015 + pr * 0.65, d, pr * 2, pr * 1.3);
         const top = inWall(i, -2.15 + dx, y + pr * 1.3, d);
         if (r() < 0.5) {
           plant(top, pr, 0.07, 0);
@@ -1024,17 +1134,17 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       const k = r();
       const m = wm(x, y, d, r() * 6.28);
       if (k < 0.5) {
-        const sc = Math.min(w, h * 1.4) * (0.65 + r() * 0.25);
+        const sc = Math.min(w, h * 1.4) * (0.9 + r() * 0.25);
         addS(pick(K.rocks), m.multiply(new THREE.Matrix4().makeScale(sc, sc * (0.65 + r() * 0.5), sc * (0.7 + r() * 0.3))), stoneColor(pick(RAW_MINERALS), 0.05 + r() * 0.15, r()));
       } else if (k < 0.62 && h > w * 1.4) {
-        const sc = h * 0.85;
+        const sc = h * 0.95;
         addS(K.tower, m.multiply(new THREE.Matrix4().makeScale(sc * 0.55, sc, sc * 0.55)), stoneColor(pick(POLISHED_MINERALS), 0.9, r()));
       } else if (k < 0.75) {
-        addCluster(K, addS, m, Math.min(w, h * 1.6) * 0.7, r() < 0.7 ? MIN.amethyst : r() < 0.5 ? MIN.clearQuartz : MIN.citrine, r);
+        addCluster(K, addS, m, Math.min(w, h * 1.6) * 0.95, r() < 0.7 ? MIN.amethyst : r() < 0.5 ? MIN.clearQuartz : MIN.citrine, r);
       } else {
         // a few tumbled stones
-        for (let t = 0; t < 2 + Math.floor(r() * 2); t++) {
-          const sc = Math.min(w, h) * (0.3 + r() * 0.15);
+        for (let t = 0; t < 3 + Math.floor(r() * 3); t++) {
+          const sc = Math.min(w, h) * (0.36 + r() * 0.18);
           addS(pick(K.pebbles), wm(x + (r() - 0.5) * w * 0.5, y, d + (r() - 0.5) * 0.06, r() * 6.28).multiply(new THREE.Matrix4().makeScale(sc, sc, sc * 0.8)), stoneColor(pick(POLISHED_MINERALS), 0.85, r()));
         }
       }
@@ -1084,7 +1194,8 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
           put(i, G.box, M.wood, STAIN, x, y + bh - 0.008, dep / 2, bw, 0.016, dep);
           for (const e of [-1, 1]) put(i, G.box, M.wood, STAIN, x + e * (bw / 2 - 0.008), y + bh / 2, dep / 2, 0.016, bh, dep);
           // how this box is divided
-          const kind = Math.floor(r() * 4);
+          const kr = r();
+          const kind = kr < 0.45 ? 0 : kr < 0.78 ? 1 : kr < 0.9 ? 3 : 2;
           const cells: [number, number, number, number][] = [];
           if (kind === 0) cells.push([x, y, bw, bh]);
           else if (kind === 1) {
@@ -1099,13 +1210,14 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
             put(i, G.box, M.wood, STAIN, x + bw / 6, y + bh / 2, dep / 2, 0.012, bh, dep);
             for (const e of [-1, 0, 1]) cells.push([x + e * bw / 3, y, bw / 3, bh]);
           }
-          for (const [ccx, ccy, cw, ch] of cells) specimen(ccx, ccy + 0.016, dep * 0.5, cw * 0.8, ch * 0.8);
+          for (const [ccx, ccy, cw, ch] of cells) specimen(ccx, ccy + 0.016, dep * 0.5, cw * 0.92, ch * 0.92);
         }
       // more on top of the boxes, the bigger pieces
       const top = y0 + 4 * (bh + 0.012);
-      for (let k = 0; k < 5; k++) specimen(cx - 0.6 + k * 0.3 + (r() - 0.5) * 0.06, top, 0.1, 0.24, 0.3);
-      // and on the floor below: a big amethyst cluster and a basket of tumbled stones
-      addCluster(K, addS, wm(-1.9, 0, 0.42, 0.4), 0.46, MIN.amethyst, r);
+      for (let k = 0; k < 4; k++) specimen(cx - 0.5 + k * 0.33 + (r() - 0.5) * 0.04, top, 0.11, 0.32, 0.42);
+      // and on the floor below: big amethyst and clear quartz clusters, a basket of tumbled stones
+      addCluster(K, addS, wm(-1.9, 0, 0.42, 0.4), 0.62, MIN.amethyst, r);
+      addCluster(K, addS, wm(-2.45, 0, 0.5, 1.4), 0.42, MIN.clearQuartz, r);
       put(i, G.pot, M.wicker, C('#ffffff'), -1.1, 0.1, 0.42, 0.42, 0.2, 0.34);
       for (let k = 0; k < 16; k++) {
         const sc = 0.05 + r() * 0.03;
@@ -1144,8 +1256,8 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       ];
       for (const [f0, f1] of rows) {
         const wdt = widthAt(f1) - 0.08;
-        const n = Math.max(1, Math.round(wdt / 0.16));
-        for (let k = 0; k < n; k++) specimen(cx - wdt / 2 + (k + 0.5) * (wdt / n), yb + f0 * Ht + 0.02, dep * 0.5, Math.min(0.15, wdt / n), (f1 - f0) * Ht * 0.8);
+        const n = Math.max(1, Math.round(wdt / 0.2));
+        for (let k = 0; k < n; k++) specimen(cx - wdt / 2 + (k + 0.5) * (wdt / n), yb + f0 * Ht + 0.02, dep * 0.5, Math.min(0.2, wdt / n), (f1 - f0) * Ht * 0.92);
       }
       // a single point at the top
       addS(K.tower, wm(cx, yb + 0.85 * Ht, dep * 0.5).multiply(new THREE.Matrix4().makeScale(0.06, 0.13, 0.06)), stoneColor(MIN.clearQuartz, 0.95, 0.5));
@@ -1158,8 +1270,15 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       for (let k = 0; k < 4; k++) addS(K.tower, wm(cx - 0.5 + k * 0.12, 0.6, 0.15 + (k % 2) * 0.06).multiply(new THREE.Matrix4().makeScale(0.06, 0.12 + r() * 0.1, 0.06)), stoneColor([MIN.fluorite, MIN.amethyst, MIN.citrine, MIN.roseQuartz][k], 0.95, r()));
       addCluster(K, addS, wm(cx + 0.05, 0.6, 0.17), 0.22, MIN.amethyst, r);
       sphereOnStand(cx + 0.48, 0.6, 0.16, 0.14, MIN.malachite);
-      // a big geode on the floor
+      // a big geode on the floor, and a tall amethyst cathedral standing in the corner
       addGeode(K, addS, wm(cx + 0.25, 0.25, 0.4, -0.2), 0.5, r);
+      put(i, G.box, M.wood, STAIN2, 2.45, 0.04, 0.32, 0.36, 0.08, 0.3);
+      addGeode(K, addS, wm(2.45, 0.44, 0.3, -0.35).multiply(new THREE.Matrix4().makeScale(1, 2.0, 1)), 0.42, r);
+      // more on the live-edge shelves: a big citrine cluster, a smoky point, raw chunks
+      addCluster(K, addS, wm(cx - 0.15, 1.16, 0.17, 0.3), 0.3, MIN.citrine, r);
+      addS(K.tower, wm(cx + 0.3, 1.16, 0.12).multiply(new THREE.Matrix4().makeScale(0.11, 0.3, 0.11)), stoneColor(MIN.smoky, 0.95, 0.5));
+      addS(pick(K.rocks), wm(cx - 0.62, 0.6, 0.16).multiply(new THREE.Matrix4().makeScale(0.2, 0.16, 0.16)), stoneColor(MIN.amazonite, 0.15, 0.5));
+      addS(pick(K.rocks), wm(cx + 0.3, 0.6, 0.2).multiply(new THREE.Matrix4().makeScale(0.17, 0.15, 0.15)), stoneColor(MIN.lapis, 0.2, 0.5));
       addS(pick(K.rocks), wm(cx - 0.4, 0, 0.45).multiply(new THREE.Matrix4().makeScale(0.36, 0.3, 0.3)), stoneColor(MIN.roseQuartz, 0.15, 0.6));
     }
 
@@ -1195,19 +1314,19 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
   {
     const i = 1;
     // the rail, on two turned posts, in front of the window on the left
-    const rx = -1.75;
+    const rx = -1.95;
     for (const s of [-1, 1]) {
-      put(i, G.rod, M.wood, OAK, rx + s * 0.72, 0.9, 0.62, 0.05, 1.8, 0.05);
-      put(i, G.box, M.wood, OAK, rx + s * 0.72, 0.03, 0.62, 0.08, 0.05, 0.5);
+      put(i, G.rod, M.wood, OAK, rx + s * 0.5, 0.9, 0.62, 0.05, 1.8, 0.05);
+      put(i, G.box, M.wood, OAK, rx + s * 0.5, 0.03, 0.62, 0.08, 0.05, 0.5);
     }
-    put(i, G.rod, M.metal, BRASS, rx, 1.78, 0.62, 0.035, 1.5, 0.035, 0, new THREE.Euler(0, 0, Math.PI / 2));
+    put(i, G.rod, M.metal, BRASS, rx, 1.78, 0.62, 0.035, 1.06, 0.035, 0, new THREE.Euler(0, 0, Math.PI / 2));
     const cloth = ['#b8862f', '#8a3b22', '#5f6b47', '#e3d6bd', '#3e526e', '#6a3a4e', '#7a5a3a', '#a8946a', '#2f3d33', '#9c5a3c', '#c9b48a'];
-    for (let k = 0; k < 11; k++) {
-      const x = rx - 0.65 + k * 0.13 + (r() - 0.5) * 0.03;
+    for (let k = 0; k < 8; k++) {
+      const x = rx - 0.43 + k * 0.123 + (r() - 0.5) * 0.03;
       const kind = r();
       const geo = kind < 0.4 ? G.dress : kind < 0.75 ? G.coat : G.shirt;
       const len = geo === G.dress ? 1.0 + r() * 0.25 : geo === G.coat ? 0.95 + r() * 0.15 : 0.62 + r() * 0.1;
-      put(i, geo, M.matte, C(cloth[(k * 7) % cloth.length], 0.85 + r() * 0.3), x, 1.68 - len, 0.62, 1, len, 1, Math.PI / 2 + (r() - 0.5) * 0.25);
+      put(i, geo, M.cloth, C(cloth[(k * 7) % cloth.length], 0.85 + r() * 0.3), x, 1.68 - len, 0.62, 1, len, 1, Math.PI / 2 + (r() - 0.5) * 0.25);
       put(i, G.hook, M.wood, PINE, x, 1.7, 0.62, 0.42, 0.1, 0.42, Math.PI / 2);
       put(i, G.rod, M.metal, BRASS, x, 1.75, 0.62, 0.01, 0.07, 0.01);
     }
@@ -1218,34 +1337,90 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     put(i, G.box, M.metal, C('#3a2a1a'), tx, 0.4, 0.42, 0.97, 0.04, 0.57);
     put(i, G.box, M.matte, C('#c9b48a'), tx - 0.15, 0.57, 0.42, 0.4, 0.1, 0.3);
     put(i, G.box, M.matte, C('#6a3a4e'), tx - 0.15, 0.66, 0.42, 0.36, 0.08, 0.28);
-    // an old hand-crank sewing machine, black and gold, for the mending and the making-new
-    const sx = tx + 0.22;
-    put(i, G.box, M.wood, OAK, sx, 0.54, 0.42, 0.5, 0.04, 0.3);
-    put(i, G.box, M.metal, C('#171512'), sx + 0.16, 0.66, 0.42, 0.09, 0.2, 0.12);
-    put(i, G.box, M.metal, C('#171512'), sx - 0.02, 0.79, 0.42, 0.42, 0.08, 0.11);
-    put(i, G.box, M.metal, C('#171512'), sx - 0.18, 0.7, 0.42, 0.08, 0.12, 0.1);
-    put(i, G.rod, M.metal, C('#a8a8a0'), sx - 0.2, 0.6, 0.42, 0.012, 0.08, 0.012);
-    put(i, G.box, M.metal, C('#c9a24a'), sx - 0.02, 0.79, 0.478, 0.3, 0.012, 0.002);
-    put(i, G.cyl, M.metal, C('#2a2622'), sx + 0.27, 0.72, 0.42, 0.18, 0.025, 0.18, 0, new THREE.Euler(0, 0, Math.PI / 2));
-    put(i, G.rod, M.metal, BRASS, sx + 0.29, 0.66, 0.46, 0.015, 0.09, 0.015, 0, new THREE.Euler(Math.PI / 2, 0, 0));
-    put(i, G.cyl, M.matte, C('#c9b48a'), sx + 0.04, 0.6, 0.53, 0.05, 0.05, 0.05);
-    put(i, G.cyl, M.matte, C('#8a3b22'), sx + 0.12, 0.6, 0.55, 0.05, 0.05, 0.05);
-    // a coat stand by the door, a scarf and a hat on it
-    const cx = 1.1;
-    put(i, G.rod, M.wood, DARK, cx, 0.95, 0.75, 0.05, 1.9, 0.05);
-    for (const a of [0, 2.1, 4.2]) {
-      put(i, G.box, M.wood, DARK, cx + Math.cos(a) * 0.16, 0.04, 0.75 + Math.sin(a) * 0.16, 0.36, 0.04, 0.05, -a);
-      put(i, G.rod, M.wood, DARK, cx + Math.cos(a + 1) * 0.1, 1.82, 0.75 + Math.sin(a + 1) * 0.1, 0.025, 0.22, 0.025, 0, new THREE.Euler(Math.sin(a + 1) * 0.6, 0, -Math.cos(a + 1) * 0.6));
+    // a round hat box, and a stack of folded knits
+    put(i, G.cyl, M.matte, C('#c9a88a'), tx + 0.25, 0.65, 0.42, 0.34, 0.22, 0.34);
+    put(i, G.cyl, M.matte, C('#8a3b22'), tx + 0.25, 0.75, 0.42, 0.35, 0.03, 0.35);
+    for (let k = 0; k < 3; k++) put(i, G.box, M.cloth, C(['#e3d6bd', '#5f6b47', '#b8862f'][k]), tx - 0.15 + (r() - 0.5) * 0.03, 0.73 + k * 0.07, 0.42, 0.34, 0.065, 0.26, (r() - 0.5) * 0.2);
+    // a dressmaker's form by the door, a half-made bodice pinned on it, a tape measure round its neck
+    {
+      const fx = 1.12,
+        fd = 0.95;
+      put(i, G.rod, M.wood, DARK, fx, 0.48, fd, 0.03, 0.9, 0.03);
+      for (const a of [0.3, 2.4, 4.5]) put(i, G.box, M.wood, DARK, fx + Math.cos(a) * 0.14, 0.04, fd + Math.sin(a) * 0.14, 0.3, 0.035, 0.04, -a);
+      put(i, G.form, M.cloth, C('#d9ccb0'), fx, 0.9, fd, 1, 1.05, 0.82);
+      put(i, G.sph, M.wood, DARK, fx, 1.66, fd, 0.07, 0.05, 0.07);
+      put(i, G.form, M.cloth, C('#7a3a4a'), fx, 1.12, fd, 1.06, 0.48, 0.88);
+      for (const s of [-1, 1]) put(i, G.box, M.matte, C('#e8d27a'), fx + s * 0.05, 1.33, fd + 0.11, 0.02, 0.5, 0.004, 0, new THREE.Euler(0.15, 0, s * 0.08));
     }
-    put(i, G.coat, M.matte, C('#6b4a32'), cx + 0.02, 0.95, 0.78, 0.9, 0.92, 0.9, 0.6);
-    put(i, G.cyl, M.matte, C('#2c2a2a'), cx, 1.94, 0.75, 0.38, 0.02, 0.38);
-    put(i, G.cyl, M.matte, C('#2c2a2a'), cx, 2.01, 0.75, 0.2, 0.13, 0.2);
-    // an oval mirror leaning in the corner
-    put(i, G.cyl, M.metal, BRASS, -0.98, 0.95, 0.22, 0.62, 0.04, 1.5, 0, new THREE.Euler(Math.PI / 2 - 0.12, 0, 0));
-    put(i, G.cyl, M.clear, C('#262e34'), -0.98, 0.95, 0.245, 0.53, 0.04, 1.39, 0, new THREE.Euler(Math.PI / 2 - 0.12, 0, 0));
+    // and front and centre, an old treadle sewing machine on its cast-iron stand, for the
+    // mending and the making-new
+    {
+      const mx = -1.0,
+        md = 0.32,
+        turn = 0;
+      const BLK = C('#121010');
+      const GOLDC = C('#c9a24a');
+      const lpos = (x: number, y: number, z: number) => {
+        const v = new THREE.Vector3(x, 0, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+        return [mx + v.x, y, md + v.z] as [number, number, number];
+      };
+      const at2 = (geo: THREE.BufferGeometry, mat: THREE.Material, col: THREE.Color, x: number, y: number, z: number, w: number, h: number, t: number, tilt?: THREE.Euler) => {
+        // the machine itself (everything above the table) a little larger than life, to read
+        if (y > 0.775) {
+          const k = 1.35;
+          x *= k;
+          z *= k;
+          y = 0.78 + (y - 0.78) * k;
+          w *= k;
+          h *= k;
+          t *= k;
+        }
+        const [px, py, pz] = lpos(x, y, z);
+        put(i, geo, mat, col, px, py, pz, w, h, t, turn, tilt);
+      };
+      // the oak top and its little drawers
+      at2(G.box, M.wood, OAK, 0, 0.76, 0, 0.9, 0.04, 0.46);
+      at2(G.box, M.drawer, OAK, -0.3, 0.68, 0.16, 0.24, 0.1, 0.12);
+      // the iron frame: two ornate ends with a crossbar, the treadle between them
+      for (const s of [-1, 1]) {
+        at2(G.box, M.metal, BLK, s * 0.38, 0.38, -0.14, 0.04, 0.74, 0.04);
+        at2(G.box, M.metal, BLK, s * 0.38, 0.38, 0.14, 0.04, 0.74, 0.04);
+        at2(G.box, M.metal, BLK, s * 0.38, 0.05, 0, 0.05, 0.04, 0.42);
+        at2(G.ring, M.metal, BLK, s * 0.38, 0.42, 0, 0.22, 0.22, 0.4, new THREE.Euler(0, Math.PI / 2, 0));
+        at2(G.box, M.metal, BLK, s * 0.38, 0.62, 0, 0.04, 0.04, 0.34);
+      }
+      at2(G.box, M.metal, BLK, 0, 0.16, 0, 0.76, 0.03, 0.03);
+      at2(G.box, M.metal, BLK, 0, 0.12, 0.06, 0.5, 0.02, 0.22, new THREE.Euler(-0.2, 0, 0));
+      // the big flywheel on the right, and its belt up to the machine
+      at2(G.ring, M.metal, BLK, 0.3, 0.4, -0.02, 0.4, 0.4, 0.25, new THREE.Euler(0, Math.PI / 2, 0));
+      for (let k = 0; k < 3; k++) at2(G.rod, M.metal, BLK, 0.3, 0.4, -0.02, 0.012, 0.36, 0.012, new THREE.Euler((k * Math.PI) / 3, 0, 0));
+      // the machine head: bed, pillar, arm and head, the handwheel, gold scrolls along the arm
+      at2(G.box, M.metal, BLK, 0, 0.8, 0, 0.4, 0.035, 0.18);
+      at2(G.box, M.metal, BLK, 0.15, 0.92, -0.02, 0.09, 0.22, 0.11);
+      at2(G.box, M.metal, BLK, -0.02, 1.04, -0.02, 0.42, 0.08, 0.1);
+      at2(G.box, M.metal, BLK, -0.2, 0.95, -0.02, 0.08, 0.18, 0.1);
+      at2(G.rod, M.metal, C('#b8b8b0'), -0.21, 0.84, 0.01, 0.008, 0.08, 0.008);
+      at2(G.cyl, M.metal, C('#2a2622'), 0.22, 1.0, -0.02, 0.16, 0.03, 0.16, new THREE.Euler(0, 0, Math.PI / 2));
+      at2(G.box, M.metal, GOLDC, -0.02, 1.045, 0.031, 0.32, 0.03, 0.003);
+      at2(G.box, M.metal, GOLDC, 0.15, 0.92, 0.036, 0.05, 0.14, 0.003);
+      at2(G.cyl, M.matte, C('#8a3b22'), 0.05, 1.11, -0.02, 0.035, 0.05, 0.035);
+      // cloth under the needle, a pin cushion, scissors, a spool or two
+      at2(G.box, M.cloth, C('#5f6b47'), -0.1, 0.785, 0.12, 0.38, 0.012, 0.3, new THREE.Euler(0, 0.3, 0));
+      at2(G.sph, M.matte, C('#a83a3a'), 0.36, 0.8, 0.12, 0.08, 0.06, 0.08);
+      at2(G.cyl, M.matte, C('#e8d27a'), 0.3, 0.8, -0.14, 0.05, 0.05, 0.05);
+      at2(G.cyl, M.matte, C('#3e526e'), 0.37, 0.8, -0.12, 0.05, 0.05, 0.05);
+      // and a lamp for the close work
+      at2(G.cyl, M.metal, BRASS, -0.36, 0.79, -0.12, 0.08, 0.02, 0.08);
+      at2(G.rod, M.metal, BRASS, -0.36, 0.93, -0.12, 0.012, 0.28, 0.012);
+      at2(G.cone, M.metal, C('#2f4a35'), -0.3, 1.06, -0.08, 0.12, 0.08, 0.12, new THREE.Euler(0.3, 0, -0.5));
+      const [gx, gy, gz] = lpos(-0.28, 1.0, -0.05);
+      const lg = glowSprite('#ffc27a', 0.45);
+      lg.position.copy(inWall(i, gx, gy, gz));
+      group.add(lg);
+    }
     // a wicker basket of folded scarves at its foot, ivy creeping in from the window
-    put(i, G.pot, M.wicker, C('#ffffff'), -0.62, 0.17, 0.4, 0.42, 0.34, 0.34);
-    for (const [c, dx] of [['#8a3b22', -0.08], ['#c9b48a', 0.06], ['#5f6b47', 0]] as [string, number][]) put(i, G.sph, M.matte, C(c), -0.62 + dx, 0.34, 0.4 + dx, 0.24, 0.1, 0.2);
+    put(i, G.pot, M.wicker, C('#ffffff'), -1.3, 0.17, 0.95, 0.42, 0.34, 0.34);
+    for (const [c, dx] of [['#8a3b22', -0.08], ['#c9b48a', 0.06], ['#5f6b47', 0]] as [string, number][]) put(i, G.sph, M.cloth, C(c), -1.3 + dx, 0.34, 0.95 + dx, 0.24, 0.1, 0.2);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1453,7 +1628,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
         for (let k = 0; k < n; k++) {
           const x = -h.x + (k - (n - 1) / 2) * (h.w / n) + (r() - 0.5) * 0.05;
           const pr = 0.06 + r() * 0.03;
-          put(i, G.pot, M.matte, C(['#a65a35', '#b8693f', '#d9cfb8', '#8f4a2c'][Math.floor(r() * 4)]), x, sill + pr * 0.65, -0.08, pr * 2, pr * 1.3, pr * 2);
+          potOn(i, x, sill + pr * 0.65, -0.08, pr * 2, pr * 1.3);
           const pt = inWall(i, x, sill + pr * 1.3, -0.08);
           const kind = r();
           if (kind < 0.4) plant(pt, pr * 1.2, 0.1, r() < 0.5 ? 0 : 1, r() < 0.4 ? ['#f2c4d2', '#fbf6ea', '#e89ab4', '#f3d27a'] : undefined);
