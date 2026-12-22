@@ -590,6 +590,7 @@ export function Finds({ shared, anchors }: { shared: Shared; anchors?: React.Mut
   useFrame(({ camera }) => {
     const out = anchors?.current;
     if (!out) return;
+    const narrow = size.width / size.height < 0.9;
     FIND_SPOTS.forEach((f, i) => {
       const a = out[i] ?? (out[i] = { x: 0, y: 0, o: 0 });
       const d = camera.position.z - f.z; // how far ahead it is
@@ -599,7 +600,10 @@ export function Finds({ shared, anchors }: { shared: Shared; anchors?: React.Mut
         const k = Math.min(1, Math.max(0, (t - e0) / (e1 - e0)));
         return k * k * (3 - 2 * k);
       };
-      a.o = on ? s(9.5, 7.5, d) * s(2.4, 3.6, d) * (1 - s(0.8, 0.97, Math.abs(v.x))) : 0;
+      // on a tall phone screen the view is narrow, so a find drifts off the side sooner:
+      // point it out from further away
+      const near = narrow ? s(15, 12.5, d) * s(6.5, 8.5, d) : s(9.5, 7.5, d) * s(2.4, 3.6, d);
+      a.o = on ? near * (1 - s(0.8, 0.97, Math.abs(v.x))) : 0;
       a.x = ((v.x + 1) / 2) * size.width;
       a.y = ((1 - v.y) / 2) * size.height;
     });
