@@ -37,6 +37,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       uLampA: { value: new THREE.Vector3() },
       uLampB: { value: new THREE.Vector3() },
       uDoor: { value: 0 },
+      uWash: { value: toWorld(0, 2.6, COTTAGE.apothem + 5.5) },
     };
     const wallMat = wallMaterial(shared, lamps);
     const winMat = windowMaterial(shared);
@@ -264,7 +265,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     });
 
     // the sign by the path, with its own little lantern
-    const sign = makeSign(shared, lamps, oakMat, iron);
+    const sign = makeSign(shared, lamps, barkMat);
     const signLamp = lantern(lampMat, iron, 0.8);
     signLamp.position.copy(sign.lampAt);
     const signGlow = glowSprite('#ffb867', 1.5);
@@ -307,6 +308,32 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     const spill = glowMaterial(shared, '#6a3e1c');
     spill.uniforms.uFall.value = 4.5;
 
+    // little lanterns on crooked stakes either side of the stones, lighting the way up
+    const pathLights = new THREE.Group();
+    const pool = glowMaterial(shared, '#5a3417');
+    pool.uniforms.uFall.value = 3.2;
+    const poolGeo = new THREE.PlaneGeometry(2.6, 2.6);
+    const stakeGeo = new THREE.CylinderGeometry(0.02, 0.03, 1.0, 5);
+    stakeGeo.translate(0, 0.5, 0);
+    const across = new THREE.Vector3(-back.z, 0, back.x);
+    [2.6, 5.2, 8.2, 11.0].forEach((d, i) => {
+      const side = i % 2 ? 1 : -1;
+      const w = toWorld(0, 0, ap).addScaledVector(back, d).addScaledVector(across, side * (0.82 + r() * 0.15));
+      const g = new THREE.Group();
+      g.position.set(w.x, 0, w.z);
+      const stake = new THREE.Mesh(stakeGeo, oakMat);
+      stake.rotation.z = (r() - 0.5) * 0.12;
+      const l = lantern(lampMat, iron, 0.55);
+      l.position.set(0, 1.08, 0);
+      const glow = glowSprite('#ffb867', 1.3);
+      glow.position.set(0, 1.08, 0);
+      const p2 = new THREE.Mesh(poolGeo, pool);
+      p2.rotation.x = -Math.PI / 2;
+      p2.position.y = 0.05;
+      g.add(stake, l, glow, p2);
+      pathLights.add(g);
+    });
+
     // oak corner posts, covering where the walls meet
     const quoinGeo = new THREE.BoxGeometry(0.34, H + 0.1, 0.34);
     quoinGeo.translate(0, (H + 0.1) / 2, 0);
@@ -348,6 +375,12 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       dormerGeo,
       stepMesh,
       spill,
+      pathLights,
+      winSpill: (() => {
+        const m = glowMaterial(shared, '#4e2d14');
+        m.uniforms.uFall.value = 3.5;
+        return m;
+      })(),
       spillGeo: new THREE.PlaneGeometry(7, 7),
     };
   }, [shared]);
@@ -359,7 +392,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     const open = THREE.MathUtils.smoothstep(k, 0.32, 0.62);
     if (door.current) door.current.rotation.y = open * 1.75;
     built.doorGlowMat.uniforms.uOpen.value = open;
-    built.spill.uniforms.uBoost.value = open * 1.4;
+    built.spill.uniforms.uBoost.value = 0.25 + open * 1.4;
     (built.bulbPts.material as THREE.ShaderMaterial).uniforms.uPx.value = size.height * gl.getPixelRatio() / Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * 0.5;
     // smoke plumes turn to face you
     for (const sm of built.smokes) {
@@ -407,11 +440,15 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       ))}
       <mesh geometry={built.dormerGeo} material={built.winMat} position={[0, dormer.y0, dormer.r]} />
       <mesh geometry={built.spillGeo} material={built.spill} rotation-x={-Math.PI / 2} position={[0, 0.04, ap + 1.6]} />
+      {[-1.75, 1.75].map((u) => (
+        <mesh key={u} geometry={built.spillGeo} material={built.winSpill} rotation-x={-Math.PI / 2} position={[-u, 0.045, ap + 1.4]} scale={0.55} />
+      ))}
       {built.quoins.map((q, i) => (
         <mesh key={`q${i}`} geometry={built.quoinGeo} material={built.oakMat} position={q} />
       ))}
     </group>
     <primitive object={built.stepMesh} />
+    <primitive object={built.pathLights} />
     <primitive object={built.sign.group} />
     </>
   );

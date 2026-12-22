@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COTTAGE } from './layout';
 
 /** The lantern positions and the door's openness, shared by the cottage's lit materials. */
-export type Lamps = { uLampA: { value: THREE.Vector3 }; uLampB: { value: THREE.Vector3 }; uDoor: { value: number } };
+export type Lamps = { uLampA: { value: THREE.Vector3 }; uLampB: { value: THREE.Vector3 }; uDoor: { value: number }; uWash: { value: THREE.Vector3 } };
 
 export const { R, H } = COTTAGE;
 export const DOOR = { w: 1.3, h: 2.35 }; // the arch's springing is at h - w / 2
@@ -76,8 +76,8 @@ export function wallGeometry(kind: 'door' | 'window' | 'blank') {
 
 /* The thatch ------------------------------------------------------------- */
 
-/** Courses of thatch from the eaves to the ridge. */
-export const COURSES = 7;
+/** Rows of wooden shingles from the eaves to the ridge cap. */
+export const COURSES = 22;
 /** The eyebrow window in the thatch over the front door. */
 export const DORMER = { th: Math.PI / 2, t0: 0.27, w: 0.82, h: 0.58 };
 
@@ -95,9 +95,10 @@ export function roofAt(th: number, t: number) {
   return { r, y };
 }
 
-/** Where the block-cut ridge begins, scalloped along its lower edge. */
+/** Where the boarded ridge cap begins. */
 export function ridgeEdge(th: number) {
-  return 0.79 - 0.045 * Math.abs(Math.sin(th * 9));
+  void th;
+  return 0.86;
 }
 
 function angDiff(a: number, b: number) {
@@ -124,11 +125,11 @@ export function roofGeometry() {
   // the profile: from the wall top out under the eaves, round the edge and up to the tree
   const prof: { t: number; under?: [number, number]; lump: number }[] = [
     { t: -0.3, under: [R * 0.97, H - 0.05], lump: 0 },
-    { t: -0.2, under: [EAVE_R - 0.1, EAVE_Y - 0.66], lump: 0.3 },
-    { t: -0.1, under: [EAVE_R + 0.16, EAVE_Y - 0.32], lump: 0.6 },
-    { t: -0.02, under: [EAVE_R + 0.08, EAVE_Y + 0.02], lump: 0.8 },
+    { t: -0.2, under: [EAVE_R - 0.02, EAVE_Y - 0.24], lump: 0.3 },
+    { t: -0.1, under: [EAVE_R + 0.08, EAVE_Y - 0.14], lump: 0.5 },
+    { t: -0.02, under: [EAVE_R + 0.08, EAVE_Y + 0.03], lump: 0.5 },
   ];
-  const N = 60;
+  const N = 132;
   for (let j = 1; j <= N; j++) prof.push({ t: j / N, lump: 1 });
   prof.push({ t: 1.02, under: [TOP_R - 0.05, TOP_Y + 0.42], lump: 0.6 }, { t: 1.04, under: [TOP_R - 0.5, TOP_Y + 0.52], lump: 0.3 });
   const pos: number[] = [];
@@ -139,7 +140,9 @@ export function roofGeometry() {
     for (let i = 0; i <= A; i++) {
       const th = i === A ? 0 : (i / A) * Math.PI * 2; // the seam closes exactly
       const f = hexF(th);
-      const lump = P.lump * (0.08 * Math.sin(th * 7 + j * 0.37) + 0.05 * Math.sin(th * 17 + j * 0.9) + 0.05 * Math.cos(th * 3 + j * 0.6));
+      // an old roof: sagging a little between the corners, wavy along its rows
+      const sag = Math.abs(Math.sin(th * 3)) * 0.12 * Math.sin(Math.PI * Math.max(0, Math.min(1, P.t)));
+      const lump = P.lump * (0.04 * Math.sin(th * 7 + j * 0.15) + 0.025 * Math.sin(th * 17 + j * 0.4) + 0.03 * Math.cos(th * 3 + j * 0.25)) - sag * P.lump;
       let r: number, y: number;
       if (P.under) {
         r = P.under[0] * f;
@@ -149,9 +152,9 @@ export function roofGeometry() {
         const t = P.t;
         const edge = ridgeEdge(th);
         // each course's butt end stands proud of the one above it
-        if (t < edge) r += 0.13 * (1 - ((t * COURSES) % 1));
-        // the ridge block, thicker, with its scalloped lower edge
-        r += 0.22 * THREE.MathUtils.smoothstep(t, edge - 0.012, edge + 0.006);
+        if (t < edge) r += 0.055 * (1 - ((t * COURSES) % 1));
+        // the ridge cap, boards laid over the top rows
+        r += 0.1 * THREE.MathUtils.smoothstep(t, edge - 0.006, edge + 0.004);
         // the eyebrow: a hollow for the window, and the thatch sweeping out over it
         const d = Math.abs(angDiff(th, DORMER.th));
         const core = 1 - THREE.MathUtils.smoothstep(d, 0.075, 0.115);

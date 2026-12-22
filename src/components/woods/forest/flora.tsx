@@ -6,7 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import type { LivePalette } from './palettes';
-import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, inFoxRun, nearCottage, trunkLayout, type Shared } from './layout';
+import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, inFoxRun, nearCottage, COTTAGE, trunkLayout, type Shared } from './layout';
 export { nearDeer } from './layout';
 import { FLOWER_KINDS, makeDeerTexture, makeFlowerTexture, rng } from './textures';
 
@@ -156,7 +156,10 @@ export function Flowers({ live, shared, count }: { live: LivePalette; shared: Sh
       }
       if (inCreek(x, z, 0.3) || nearCottage(x, z, 0.2)) continue;
       // drifts: flowers grow in clumps of one kind
-      const kind = Math.floor(((Math.sin(x * 0.21) + Math.sin(z * 0.17 + 1.3)) * 0.25 + 0.5) * FLOWER_KINDS + (Math.sin(z * 0.031) * 0.5 + 0.5) * 5 + r() * 1.4) % FLOWER_KINDS;
+      let kind = Math.floor(((Math.sin(x * 0.21) + Math.sin(z * 0.17 + 1.3)) * 0.25 + 0.5) * FLOWER_KINDS + (Math.sin(z * 0.031) * 0.5 + 0.5) * 5 + r() * 1.4) % FLOWER_KINDS;
+      // in front of the cottage, a cottage garden: mostly low and mixed rather than tall
+      // drifts of spikes (lupine, foxglove, fireweed, lavender) hiding the front of it
+      if (Math.hypot(x - COTTAGE.door.x, z - COTTAGE.door.z) < 16 && [1, 4, 6, 9].includes(kind) && r() < 0.85) kind = [0, 2, 3, 5, 7, 8, 10, 11, 2, 7][Math.floor(r() * 10)];
       const s = (0.38 + r() * 0.42) * (0.85 + 0.5 * depthAt(z));
       data.push(x, z, s, kind + r() * 0.99);
     }

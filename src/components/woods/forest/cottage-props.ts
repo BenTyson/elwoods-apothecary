@@ -173,11 +173,11 @@ export function buildProps(
   for (let k = 0; k < 150; k++) {
     const cluster = Math.floor(r() * 26);
     const th = (cluster / 26) * Math.PI * 2 + Math.sin(cluster * 7.3) * 0.08 + (r() - 0.5) * 0.11;
-    const lip = (EAVE_R + 0.1) * hexF(th);
+    const lip = (EAVE_R + 0.03) * hexF(th);
     const len = 0.03 + Math.pow(r(), 3) * 0.5;
     ice.push(
       new THREE.Matrix4().compose(
-        new THREE.Vector3(Math.cos(th) * lip, EAVE_Y - 0.5 + 0.08 * Math.sin(th * 5 + 1), Math.sin(th) * lip),
+        new THREE.Vector3(Math.cos(th) * lip, EAVE_Y - 0.15, Math.sin(th) * lip),
         new THREE.Quaternion(),
         new THREE.Vector3(0.008 + len * 0.045, len, 0.008 + len * 0.045)
       )

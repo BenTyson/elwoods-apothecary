@@ -10,7 +10,7 @@ import { PROPS } from './cottage-props';
 import { DOOR, EAVE_R, EAVE_Y, H, R, WIN, hexF, merge, onWall, roofAt, tube, wallFrame, type Lamps } from './cottage-kit';
 
 /** Leaf and flower kinds, drawn by the card's shader. */
-const K = { ivy: 0, round: 1, star: 2, rose: 3, wisteria: 4, roseLeaf: 5 } as const;
+const K = { ivy: 0, round: 1, star: 2, rose: 3, wisteria: 4, roseLeaf: 5, frond: 6 } as const;
 
 export function greeneryMaterial(shared: Shared, lamps: Lamps) {
   return new THREE.ShaderMaterial({
@@ -62,6 +62,12 @@ export function greeneryMaterial(shared: Shared, lamps: Lamps) {
           // a wisteria floret
           shape = length(q * vec2(1.2, 1.5)) - 0.3;
           shade = 0.8 + 0.3 * smoothstep(0.3, 0.0, l);
+        } else if (k > 5.5) {
+          // a fern frond: a stem with leaflets, tapering to its tip
+          float y = vUv.y;
+          float w = 0.46 * sin(3.14159 * pow(y, 0.8)) * (0.55 + 0.45 * abs(sin(y * 46.0)));
+          shape = abs(vUv.x - 0.5) - w * 0.5;
+          shade = 0.8 + 0.3 * smoothstep(0.0, 0.2, abs(vUv.x - 0.5)) - 0.25 * smoothstep(0.015, 0.0, abs(vUv.x - 0.5));
         } else {
           // a rose leaf, pointed and toothed
           float w = 0.27 * (1.0 - smoothstep(0.0, 0.4, abs(q.y + 0.02)) * 0.85) + 0.012 * sin(q.y * 90.0);
@@ -124,6 +130,42 @@ export function growGreenery(r: () => number) {
     mats.push(new THREE.Matrix4().compose(p.clone(), q.clone(), new THREE.Vector3(size, size, size)));
     cols.push(color);
     kinds.push(kind);
+  };
+
+  /** A fern frond rising from b, arching out along dir. */
+  const frond = (b: THREE.Vector3, dir: THREE.Vector3, len: number, color: THREE.Color) => {
+    const e = 0.35 + r() * 0.6;
+    const a = dir.clone().setY(0).normalize().multiplyScalar(Math.cos(e)).add(new THREE.Vector3(0, Math.sin(e), 0)).normalize();
+    const x = new THREE.Vector3().crossVectors(a, up).normalize();
+    const z = new THREE.Vector3().crossVectors(x, a).normalize();
+    const w = len * 0.32;
+    const m4 = new THREE.Matrix4().makeBasis(x.multiplyScalar(w / 0.17), a.clone().multiplyScalar(len / 0.17), z);
+    m4.setPosition(b.clone().addScaledVector(a, len * 0.5));
+    mats.push(m4);
+    cols.push(color);
+    kinds.push(K.frond);
+  };
+  /** A clump of fern at p. */
+  const fern = (p: THREE.Vector3, size = 1) => {
+    const n = 6 + Math.floor(r() * 5);
+    for (let k = 0; k < n; k++) {
+      const ang = (k / n) * Math.PI * 2 + r() * 0.5;
+      frond(p.clone().add(new THREE.Vector3(Math.cos(ang) * 0.05, 0.02, Math.sin(ang) * 0.05)), new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang)), (0.45 + r() * 0.35) * size, new THREE.Color(r() < 0.5 ? '#3f6b2a' : '#4d7a30').multiplyScalar(0.85 + r() * 0.3));
+    }
+  };
+  /** A shrub at p: leaves over a rounded mound, some in flower. */
+  const shrub = (p: THREE.Vector3, rad: number, hgt: number, flowers: string[] | null) => {
+    const count = Math.round(rad * rad * 420 + 60);
+    const leafKind = r() < 0.5 ? K.round : K.ivy;
+    const greens = leafKind === K.round ? ['#2f5524', '#3a6329', '#29481f', '#456f30'] : pal.ivy;
+    for (let k = 0; k < count; k++) {
+      const a = r() * Math.PI * 2;
+      const el = Math.acos(1 - r() * 1.1); // the upper part of the mound
+      const nrm = new THREE.Vector3(Math.sin(el) * Math.cos(a), Math.cos(el), Math.sin(el) * Math.sin(a));
+      const q2 = p.clone().add(new THREE.Vector3(nrm.x * rad * (0.85 + r() * 0.2), nrm.y * hgt * (0.85 + r() * 0.2), nrm.z * rad * (0.85 + r() * 0.2)));
+      if (flowers && r() < 0.22) card(q2.clone().addScaledVector(nrm, 0.04), nrm, K.star, new THREE.Color(flowers[Math.floor(r() * flowers.length)]), 0.45 + r() * 0.35);
+      else card(q2, nrm, leafKind, pick(greens).multiplyScalar(0.7 + nrm.y * 0.4), 0.8 + r() * 0.6);
+    }
   };
 
   type Dress = 'ivy' | 'rose' | 'jasmine' | 'wisteria' | 'bare';
@@ -294,19 +336,19 @@ export function growGreenery(r: () => number) {
     if (front > 2.3 && r() < 0.6) continue; // the back, out of sight
     const nearDoor = front < 0.28;
     const len = nearDoor ? 0.15 + r() * 0.2 : 0.3 + r() * (r() < 0.3 ? 1.3 : 0.6);
-    const lip = (EAVE_R + 0.14) * hexF(th);
-    const top = new THREE.Vector3(Math.cos(th) * lip, EAVE_Y - 0.3, Math.sin(th) * lip);
-    const pts = [top.clone().setY(EAVE_Y - 0.1).multiplyScalar(1).addScaledVector(radial(top), -0.1), top];
+    const lip = (EAVE_R + 0.1) * hexF(th);
+    const top = new THREE.Vector3(Math.cos(th) * lip, EAVE_Y - 0.14, Math.sin(th) * lip);
+    const pts = [top.clone().setY(EAVE_Y + 0.04).addScaledVector(radial(top), -0.12), top];
     for (let j = 1; j <= 3; j++) pts.push(top.clone().addScaledVector(radial(top), (r() - 0.6) * 0.1 * j).setY(top.y - (j / 3) * len));
     stem(pts, 0.022, radial, 'ivy', 34);
   }
   // and creeping up from the eaves over the lower courses here and there
-  for (let k = 0; k < 14; k++) {
-    const th = Math.PI / 2 + (r() - 0.5) * 3.4;
-    if (Math.abs(th - Math.PI / 2) < 0.25) continue;
+  for (let k = 0; k < 44; k++) {
+    const th = Math.PI / 2 + (r() - 0.5) * 3.8;
+    if (Math.abs(th - Math.PI / 2) < 0.3) continue;
     const pts: THREE.Vector3[] = [];
     let a = th;
-    const reach = 0.12 + r() * 0.2;
+    const reach = 0.12 + r() * 0.4;
     for (let j = 0; j <= 5; j++) {
       const t = -0.02 + (j / 5) * reach;
       a += (r() - 0.5) * 0.05;
@@ -353,6 +395,46 @@ export function growGreenery(r: () => number) {
         }
     }
   }
+
+  // shrubs and ferns round the foot of the walls, keeping clear of the door and the woodpile
+  const blooms = [
+    ['#a9c4ea', '#c8b6e6', '#8fb0e0'], // hydrangea blues
+    ['#f2c4d2', '#e89ab4', '#fbe6ee'], // pinks
+    ['#fbf6ea', '#f3ecd8'], // white
+    null,
+    null,
+  ];
+  const ring: [number, number][] = [
+    [1, -2.35],
+    [1, 2.35],
+    [2, 0.6],
+    [2, 2.0],
+    [0, 0.9],
+    [0, 2.3],
+    [5, -1.6],
+    [5, 1.0],
+    [3, -0.8],
+    [3, 1.5],
+    [4, -1.0],
+    [4, 1.2],
+  ];
+  for (const [wall, u] of ring) {
+    const { n } = wallFrame(wall);
+    const p = onWall(wall, u + (r() - 0.5) * 0.3, 0.05, 0.45 + r() * 0.2);
+    shrub(p, 0.45 + r() * 0.3, 0.55 + r() * 0.35, blooms[Math.floor(r() * blooms.length)]);
+    fern(onWall(wall, u + (r() < 0.5 ? -0.75 : 0.75), 0, 0.55 + r() * 0.4), 0.9 + r() * 0.4);
+    void n;
+  }
+  // ferns by the doorstep and along the stones
+  for (const [u, out] of [
+    [-1.45, 0.95],
+    [1.5, 0.9],
+    [-1.9, 1.7],
+    [2.0, 1.8],
+    [-1.3, 2.9],
+    [1.4, 3.3],
+  ])
+    fern(onWall(1, u, 0, out), 0.9 + r() * 0.5);
 
   const vineGeo = merge(stems);
   const leafGeo = new THREE.PlaneGeometry(0.17, 0.17);

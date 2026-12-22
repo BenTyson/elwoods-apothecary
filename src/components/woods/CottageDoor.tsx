@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { outbound } from '@/data/shop/links';
 import type { EntryState } from './forest/cottage';
 import { Emblem, type Gather } from './Emblem';
+import { Wordmark } from './Wordmark';
 
 const rooms = [
   { key: 'apothecary', name: 'Apothecary', line: 'Remedies, tinctures and the old ways', href: '/browse' },
@@ -89,6 +90,7 @@ export function CottageDoor({
           <button
             type="button"
             className="cottage-in d2 step-inside"
+            aria-label="Enter El Woods"
             onClick={goIn}
             onPointerEnter={callFireflies}
             onPointerLeave={release}
@@ -99,7 +101,11 @@ export function CottageDoor({
               <path className="flame" d="M11 12c2.5 3 2.5 6 0 8-2.5-2-2.5-5 0-8z" fill="currentColor" />
               <path d="M4 27h14" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
             </svg>
-            Step inside
+            <span className="enter-word">Enter</span>
+            <Wordmark className="enter-mark" title="El Woods" />
+            <span className="enter-spark s1" aria-hidden />
+            <span className="enter-spark s2" aria-hidden />
+            <span className="enter-spark s3" aria-hidden />
           </button>
         </div>
         <p className="cottage-in d3 absolute inset-x-0 bottom-7 px-4 text-center text-sm text-cream/85 text-shadow-strong md:bottom-8">

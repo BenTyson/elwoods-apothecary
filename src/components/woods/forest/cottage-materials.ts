@@ -10,15 +10,18 @@ import { H, R, COURSES, type Lamps } from './cottage-kit';
 /* ------------------------------------------------------------------------ */
 
 export const lightGLSL = /* glsl */ `
-  uniform vec3 uLampA; uniform vec3 uLampB; uniform float uDoor;
-  // the lanterns by the door, and the light spilling out of it once it opens
+  uniform vec3 uLampA; uniform vec3 uLampB; uniform float uDoor; uniform vec3 uWash;
+  // the lanterns by the door, and a broad warm wash over the front of the cottage (the
+  // lanterns, the windows and the path lights together)
   vec3 lampLight(vec3 wp, vec3 N) {
     vec3 c = vec3(0.0);
     for (int i = 0; i < 2; i++) {
       vec3 L = (i == 0 ? uLampA : uLampB) - wp;
       float d2 = dot(L, L);
-      c += vec3(1.0, 0.68, 0.36) * (0.35 + 0.65 * max(dot(N, normalize(L)), 0.0)) * 1.6 / (1.0 + d2 * 0.9);
+      c += vec3(1.0, 0.68, 0.36) * (0.35 + 0.65 * max(dot(N, normalize(L)), 0.0)) * 2.6 / (1.0 + d2 * 0.5);
     }
+    vec3 W = uWash - wp;
+    c += vec3(1.0, 0.72, 0.45) * max(dot(N, normalize(W)), 0.0) * 1.15 / (1.0 + dot(W, W) * 0.045);
     return c;
   }
 `;
@@ -111,6 +114,7 @@ export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false) {
   });
 }
 
+/** The roof: old wooden shingles, split by hand, weathered silver and brown, mossy low down. */
 export function thatchMaterial(shared: Shared, lamps: Lamps) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, ...lamps },
@@ -132,45 +136,55 @@ export function thatchMaterial(shared: Shared, lamps: Lamps) {
         vec3 N = normalize(vN);
         float t = vT;
         float across = vTh * mix(6.2, 1.8, clamp(t, 0.0, 1.0)); // metres round the roof, roughly
-        float down = t * 6.5;
-        float edge = 0.79 - 0.045 * abs(sin(vTh * 9.0));
-        float ridge = step(edge, t);
-        // straw strands running down the slope, bundled
-        float strands = sn01(vec2(across * 38.0, down * 1.5)) * 0.55 + sn01(vec2(across * 95.0, down * 3.0)) * 0.3 + sn01(vec2(across * 7.0, down * 0.6)) * 0.15;
-        vec3 straw = mix(vec3(0.36, 0.3, 0.22), vec3(0.6, 0.5, 0.34), strands);
-        // weathered grey-brown on the old courses, a newer gold on the ridge
-        straw = mix(straw * vec3(0.92, 0.9, 0.88), mix(vec3(0.5, 0.41, 0.24), vec3(0.74, 0.6, 0.36), strands), ridge);
-        // each course's butt end: the shadow under the step, the lit lip above it
-        float f = fract(t * ${COURSES.toFixed(1)});
+        float ridge = step(0.86, t);
         float underEave = step(t, 0.0);
-        straw *= mix(0.55 + 0.45 * smoothstep(0.0, 0.22, f) + 0.12 * smoothstep(0.75, 1.0, f), 1.0, ridge);
-        // the ridge: hazel liggers along its foot, and spars crossed in a diamond between them
-        float rt = (t - edge) * 6.5;
-        float rods = step(abs(rt - 0.12), 0.025) + step(abs(rt - 0.5), 0.025);
-        float diag = min(abs(fract((across + rt) * 2.2) - 0.5), abs(fract((across - rt) * 2.2) - 0.5));
-        float spars = step(diag, 0.035) * step(0.12, rt) * step(rt, 0.5);
-        float hazel = clamp(rods + spars, 0.0, 1.0) * ridge * step(t, 1.0);
-        straw = mix(straw, vec3(0.3, 0.22, 0.14) * (0.8 + 0.4 * strands), hazel);
-        // the scalloped edge casts a shadow on the course below
-        straw *= 1.0 - 0.45 * smoothstep(edge - 0.03, edge, t) * (1.0 - ridge);
-        // moss in soft cushions, mostly on the lower courses where it stays damp
-        float n = sn01(vec2(across * 1.4, down * 2.0)) * 0.6 + sn01(vec2(across, down) * 4.5) * 0.4;
-        float low = 1.0 - smoothstep(0.0, 0.45, t);
-        float moss = smoothstep(0.58, 0.78, n + low * 0.18) * (0.3 + 0.5 * low) * (1.0 - ridge) * (1.0 - underEave);
-        vec3 mossCol = mix(vec3(0.16, 0.24, 0.09), vec3(0.3, 0.4, 0.14), sn01(vec2(across, down) * 12.0));
-        straw = mix(straw, mossCol, moss);
-        straw *= 0.85 + 0.15 * sn01(vec2(across, down) * 2.5);
-        straw *= mix(1.0, 0.55, underEave); // the underside of the eaves, in shade
-        // snow lies thick on the thatch, on top of each step, thinner where the moss breaks through
-        float snow = uWinter * smoothstep(0.3, 0.6, N.y + (strands - 0.5) * 0.3 - moss * 0.3) * (0.7 + 0.3 * smoothstep(0.3, 0.7, n)) * (1.0 - hazel * 0.6);
-        vec3 snowCol = vec3(0.9, 0.93, 0.97) * (0.92 + 0.08 * strands);
-        vec3 base = mix(straw, snowCol, snow);
+        // rows of shingles; each row offset from the one below, each shingle its own width
+        float rowF = t * ${COURSES.toFixed(1)};
+        float row = floor(rowF);
+        float f = fract(rowF);
+        float x = across / 0.27 + hash21(vec2(row, 3.0)) * 7.0;
+        float col = floor(x + sn01(vec2(row, 1.0)) * 0.6);
+        float fx = fract(x);
+        float id = hash21(vec2(col, row));
+        // weathered: most silvered grey-brown, some darker, some a warmer new-ish cedar
+        vec3 wood = mix(vec3(0.38, 0.33, 0.28), vec3(0.3, 0.22, 0.15), smoothstep(0.3, 0.7, id));
+        wood = mix(wood, vec3(0.5, 0.33, 0.2), step(0.9, id));
+        wood = mix(wood, vec3(0.2, 0.15, 0.11), step(id, 0.08));
+        // grain running down each shingle, splits here and there
+        float grain = sn01(vec2(fx * 9.0 + id * 20.0, f * 1.5 + row)) * 0.6 + sn01(vec2(fx * 30.0 + id * 9.0, f * 3.0)) * 0.4;
+        wood *= 0.75 + 0.4 * grain;
+        float split = step(0.985, sn01(vec2(fx * 60.0 + id * 40.0, row * 3.0))) * step(0.4, f);
+        wood *= 1.0 - split * 0.6;
+        // the gaps between shingles, the shadow under each row's butt end, the curled-up corners
+        float gap = smoothstep(0.05, 0.0, fx) + smoothstep(0.95, 1.0, fx);
+        wood *= 1.0 - 0.75 * clamp(gap, 0.0, 1.0) * (1.0 - ridge);
+        wood *= mix(0.45 + 0.55 * smoothstep(0.0, 0.18, f), 1.0, ridge);
+        wood *= 1.0 + 0.18 * smoothstep(0.75, 1.0, f) * (1.0 - ridge);
+        // the ridge cap: boards laid round, with a row of nails
+        float board = fract(across / 0.9 + 0.3);
+        vec3 cap = vec3(0.28, 0.2, 0.13) * (0.75 + 0.4 * sn01(vec2(across * 2.0, t * 60.0))) * (0.7 + 0.3 * smoothstep(0.0, 0.03, board) * smoothstep(1.0, 0.97, board));
+        cap *= 1.0 - 0.5 * step(0.99, sn01(vec2(across * 18.0, 2.0))) * step(abs(t - 0.88), 0.006);
+        vec3 base = mix(wood, cap, ridge);
+        // the fascia and soffit under the eaves: dark boards
+        base = mix(base, vec3(0.2, 0.14, 0.09) * (0.7 + 0.4 * sn01(vec2(across * 3.0, t * 40.0))), underEave);
+        // moss on the lower rows and in the gaps, lichen in pale spots
+        float n = sn01(vec2(across * 1.2, t * 9.0)) * 0.6 + sn01(vec2(across * 4.0, t * 30.0)) * 0.4;
+        float low = 1.0 - smoothstep(0.0, 0.5, t);
+        float moss = smoothstep(0.52, 0.74, n + low * 0.2 + gap * 0.2 + (1.0 - f) * 0.08) * (0.35 + 0.55 * low) * (1.0 - ridge) * (1.0 - underEave);
+        vec3 mossCol = mix(vec3(0.15, 0.24, 0.08), vec3(0.32, 0.42, 0.14), sn01(vec2(across, t * 4.0) * 14.0));
+        base = mix(base, mossCol, moss);
+        float lichen = smoothstep(0.82, 0.86, sn01(vec2(across * 7.0, t * 50.0))) * (1.0 - moss) * (1.0 - underEave);
+        base = mix(base, vec3(0.62, 0.64, 0.52), lichen * 0.5);
+        // snow on the roof, lying on each row, thinner where moss and the warm ridge show
+        float snow = uWinter * smoothstep(0.32, 0.6, N.y + (grain - 0.5) * 0.25 - moss * 0.3 + f * 0.12) * (0.65 + 0.35 * smoothstep(0.3, 0.7, n)) * (1.0 - underEave);
+        vec3 snowCol = vec3(0.9, 0.93, 0.97) * (0.92 + 0.08 * grain);
+        base = mix(base, snowCol, snow);
         float lam = max(dot(N, uSunDir), 0.0);
-        vec3 col = base * (uAmbient * 1.35 + 0.14) + base * uSunColor * lam * 0.45;
-        col += base * lampLight(vWorld, N) * 0.8;
+        vec3 c = base * (uAmbient * 1.35 + 0.14) + base * uSunColor * lam * 0.45;
+        c += base * lampLight(vWorld, N) * 0.9;
         // snow catches the moon
-        col += snowCol * snow * vec3(0.32, 0.36, 0.5) * max(N.y, 0.0) * (0.15 + uMagic * 0.55);
-        gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+        c += snowCol * snow * vec3(0.32, 0.36, 0.5) * max(N.y, 0.0) * (0.15 + uMagic * 0.55);
+        gl_FragColor = vec4(applyFog(c, vWorld), 1.0);
       }`,
   });
 }
@@ -192,7 +206,7 @@ export function windowMaterial(shared: Shared) {
         float lead = smoothstep(0.42, 0.47, max(a, b));
         float frame = step(0.47, abs(vUv.x - 0.5)) + step(0.47, abs(vUv.y - 0.5)) + step(abs(vUv.x - 0.5), 0.025);
         float flick = 0.9 + 0.1 * sin(uTime * 5.0 + vWorld.x) * sin(uTime * 2.3 + vWorld.z);
-        vec3 glow = vec3(1.0, 0.68, 0.34) * (0.55 + 0.5 * smoothstep(0.9, 0.1, vUv.y)) * flick * (0.7 + uMagic * 0.5);
+        vec3 glow = vec3(1.0, 0.68, 0.34) * (0.6 + 0.5 * smoothstep(0.9, 0.1, vUv.y)) * flick * (0.9 + uMagic * 0.6);
         glow *= 0.85 + 0.15 * sn01(vUv * 7.0);
         vec3 col = mix(glow, vec3(0.06, 0.045, 0.03), max(lead * 0.9, clamp(frame, 0.0, 1.0)));
         gl_FragColor = vec4(col, 1.0);
