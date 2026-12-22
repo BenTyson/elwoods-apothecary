@@ -14,13 +14,14 @@ import * as THREE from 'three';
 import type { Shared } from './layout';
 import { CEIL, CUP, FLOOR, H, IN_AP, RoofMesh, WALL_T, WIN, WINDOWS, holesOf, inWall, inYaw, panelGeometry, tube, merge, wallFrame, type Lamps } from './cottage-kit';
 import { barkMaterial, emissive, glowSprite } from './cottage-materials';
-import { boardAtlas, boardMaterial, ceilingMaterial, fireMaterial, furnishMaterial, innerGlassMaterial, liningMaterial, moonbeamMaterial, threadMaterial } from './cottage-room';
+import { plateAtlas } from './cottage-plates';
+import { boardAtlas, boardMaterial, bulbMaterial, ceilingMaterial, plateMaterial, fireMaterial, furnishMaterial, innerGlassMaterial, liningMaterial, moonbeamMaterial, threadMaterial } from './cottage-room';
 import { greeneryMaterial } from './cottage-vines';
 import { lantern } from './cottage-props';
-import { clusterGeometry, crystalMaterial } from './finds';
+import { MIN, POLISHED_MINERALS, RAW_MINERALS, addCluster, addGeode, mineralMaterial, stoneColor, stoneKit } from './stones';
 
 /** The walls' parts of the shop, in wall order. */
-export const ROOM_NAMES = ['Plants', 'Vintage', 'Teas', 'Herbarium', 'Apothecary', 'Crystals'];
+export const ROOM_NAMES = ['Plants', 'Vintage & Upcycled\nClothes', 'Teas', 'Herbarium', 'Apothecary', 'Crystals'];
 
 /** Colours as written (the room's shaders work in the same values). */
 const C = (hex: string, k = 1) => {
@@ -60,6 +61,57 @@ function lathe(pts: [number, number][], seg = 18) {
   );
 }
 
+/**
+ * A garment hanging from its shoulders: an oval body (half-width w, half-depth d at each height,
+ * top at y=1) with soft folds that deepen toward the hem, and sleeves hanging at the sides.
+ */
+function garment(profile: [number, number, number][], sleeve: number, folds: number, seed: number) {
+  const rows = 26,
+    cols = 30;
+  const at = (y: number) => {
+    let k = 0;
+    while (k < profile.length - 2 && profile[k + 1][0] > y) k++;
+    const [y0, w0, d0] = profile[k],
+      [y1, w1, d1] = profile[k + 1];
+    const t = THREE.MathUtils.clamp((y - y0) / (y1 - y0), 0, 1);
+    return [w0 + (w1 - w0) * t, d0 + (d1 - d0) * t];
+  };
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const top = profile[0][0],
+    bot = profile[profile.length - 1][0];
+  for (let j = 0; j <= rows; j++) {
+    const y = top + (bot - top) * (j / rows);
+    const [w, d] = at(y);
+    const hem = Math.pow(1 - (y - bot) / (top - bot), 1.4);
+    for (let i = 0; i <= cols; i++) {
+      const th = (i / cols) * Math.PI * 2;
+      const f = Math.sin(th * folds + seed * 7 + y * 2.3) * 0.5 + Math.sin(th * (folds + 3) + seed * 3) * 0.25;
+      const rr = 1 + f * 0.16 * hem;
+      pos.push(Math.cos(th) * w * rr, y, Math.sin(th) * d * (1 + f * 0.5 * hem));
+    }
+  }
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const a = j * (cols + 1) + i,
+        b = a + cols + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  body.setIndex(idx);
+  body.computeVertexNormals();
+  const parts = [body];
+  if (sleeve > 0) {
+    const [sw] = at(top - 0.06);
+    for (const s of [-1, 1]) {
+      const a = new THREE.Vector3(s * sw * 0.92, top - 0.05, 0);
+      parts.push(tube([a, a.clone().add(new THREE.Vector3(s * 0.04, -sleeve * 0.5, 0.01)), a.clone().add(new THREE.Vector3(s * 0.05, -sleeve, 0.03))], 0.085, 0.07, 8, 8).g);
+    }
+  }
+  return merge(parts);
+}
+
 export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
   const group = new THREE.Group();
   const B = new Batch();
@@ -68,6 +120,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
   const M = {
     wood: furnishMaterial(shared, lamps, 0),
     glass: furnishMaterial(shared, lamps, 1),
+    clear: furnishMaterial(shared, lamps, 1, { plain: true }),
     metal: furnishMaterial(shared, lamps, 2),
     matte: furnishMaterial(shared, lamps, 3, { side: THREE.DoubleSide }),
     drawer: furnishMaterial(shared, lamps, 4),
@@ -77,6 +130,10 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     rug: furnishMaterial(shared, lamps, 8),
     page: furnishMaterial(shared, lamps, 9),
     stone: furnishMaterial(shared, lamps, 10),
+    barrel: furnishMaterial(shared, lamps, 11),
+    book: furnishMaterial(shared, lamps, 12),
+    map: furnishMaterial(shared, lamps, 13),
+    wicker: furnishMaterial(shared, lamps, 14, { side: THREE.DoubleSide }),
     bark: barkMaterial(shared, lamps, 0),
     oak: barkMaterial(shared, lamps, 2),
     planks: barkMaterial(shared, lamps, 3),
@@ -120,34 +177,10 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       [0.2, 0.9],
       [0, 0.92],
     ]),
-    dress: lathe(
-      [
-        [0.0, -0.02],
-        [0.56, 0],
-        [0.5, 0.18],
-        [0.3, 0.6],
-        [0.2, 0.7],
-        [0.26, 0.8],
-        [0.4, 0.9],
-        [0.42, 0.94],
-        [0.16, 1.0],
-        [0.0, 1.0],
-      ],
-      14
-    ),
-    coat: lathe(
-      [
-        [0.0, -0.02],
-        [0.4, 0],
-        [0.4, 0.4],
-        [0.34, 0.66],
-        [0.44, 0.88],
-        [0.46, 0.94],
-        [0.16, 1.0],
-        [0.0, 1.0],
-      ],
-      14
-    ),
+    dress: garment([[1, 0.12, 0.05], [0.94, 0.2, 0.07], [0.82, 0.17, 0.07], [0.66, 0.14, 0.07], [0.56, 0.17, 0.08], [0.2, 0.3, 0.12], [0, 0.34, 0.13]], 0.22, 6, 1),
+    coat: garment([[1, 0.12, 0.06], [0.94, 0.23, 0.09], [0.6, 0.22, 0.09], [0.3, 0.24, 0.1], [0, 0.26, 0.1]], 0.6, 5, 2),
+    shirt: garment([[1, 0.1, 0.04], [0.92, 0.22, 0.06], [0.4, 0.21, 0.06], [0, 0.22, 0.07]], 0.42, 5, 3),
+    barrel: lathe([[0, 0], [0.4, 0], [0.47, 0.25], [0.5, 0.5], [0.47, 0.75], [0.4, 1], [0, 1]], 24),
     ring: new THREE.TorusGeometry(0.5, 0.07, 6, 18),
     hook: new THREE.TorusGeometry(0.5, 0.06, 5, 12, Math.PI),
   };
@@ -231,6 +264,60 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     }
   };
 
+  /** Ivy along a line from a to b (a beam, a shelf top), with strands hanging down from it. */
+  const ivyLine = (a: THREE.Vector3, b: THREE.Vector3, dens = 34, hang = 0.5, face = new THREE.Vector3(0, 1, 0)) => {
+    const L = a.distanceTo(b);
+    const n = Math.round(L * dens);
+    for (let k = 0; k < n; k++) {
+      const p = a.clone().lerp(b, r()).add(new THREE.Vector3((r() - 0.5) * 0.09, (r() - 0.5) * 0.06, (r() - 0.5) * 0.09));
+      card(p, face.clone().add(new THREE.Vector3((r() - 0.5) * 0.8, 0, (r() - 0.5) * 0.8)).normalize(), r() < 0.04 ? 2 : 0, r() < 0.04 ? C(r() < 0.5 ? '#f3ead0' : '#e8b4c4') : green(), 0.55 + r() * 0.45);
+    }
+    const strands = Math.round(L * hang * (0.6 + r() * 0.8));
+    for (let k = 0; k < strands; k++) {
+      const p = a.clone().lerp(b, r());
+      trail(p.clone().setY(p.y - 0.04), 0.2 + r() * 0.75, new THREE.Vector3(r() - 0.5, 0, r() - 0.5).normalize());
+    }
+  };
+  /** Ivy climbing a line upward (a post, a corner), clinging to one side. */
+  const ivyClimb = (a: THREE.Vector3, b: THREE.Vector3, out: THREE.Vector3, dens = 40) => {
+    const n = Math.round(a.distanceTo(b) * dens);
+    for (let k = 0; k < n; k++) {
+      const t = Math.pow(r(), 1.4);
+      const p = a.clone().lerp(b, t).addScaledVector(out, 0.04 + r() * 0.05).add(new THREE.Vector3((r() - 0.5) * 0.12, 0, (r() - 0.5) * 0.12));
+      card(p, out.clone().add(new THREE.Vector3((r() - 0.5) * 0.9, 0.3, (r() - 0.5) * 0.9)).normalize(), 0, green(), 0.6 + r() * 0.4 - t * 0.15);
+    }
+  };
+  const LEATHER = ['#5a1f1a', '#2f3a26', '#3a2a1a', '#6a4a2a', '#1f2a3a', '#4a3a2a', '#7a5a32', '#2a1a12', '#6b2a22', '#3d4a3a'];
+  /** A row of old books standing on a shelf from x0 to x1 (wall i), their spines out. */
+  const bookRow = (i: number, x0: number, x1: number, y: number, d: number, maxH = 0.28) => {
+    let x = x0;
+    while (x < x1) {
+      const t = 0.025 + r() * 0.045;
+      if (x + t > x1) break;
+      const h = maxH * (0.62 + r() * 0.38);
+      const dp = 0.15 + r() * 0.06;
+      const lean = r() < 0.06 ? 0.18 : 0;
+      put(i, G.box, M.book, C(LEATHER[Math.floor(r() * LEATHER.length)], 0.8 + r() * 0.4), x + t / 2 + lean * h * 0.5, y + h / 2, d, t, h, dp, 0, new THREE.Euler(0, 0, -lean));
+      x += t + 0.002 + lean * h;
+      if (r() < 0.06) x += 0.04 + r() * 0.06;
+    }
+  };
+  /** A stack of books lying flat. */
+  const bookStack = (i: number, x: number, y: number, d: number, n: number) => {
+    let yy = y;
+    for (let k = 0; k < n; k++) {
+      const t = 0.03 + r() * 0.04;
+      put(i, G.box, M.book, C(LEATHER[Math.floor(r() * LEATHER.length)], 0.8 + r() * 0.4), x + (r() - 0.5) * 0.04, yy + t / 2, d, t, 0.2 + r() * 0.08, 0.24 + r() * 0.06, (r() - 0.5) * 0.4, new THREE.Euler(0, 0, Math.PI / 2));
+      yy += t;
+    }
+    return yy;
+  };
+  /** A pot of fern on the floor, or wherever. */
+  const fernPot = (p: THREE.Vector3, size: number, col = '#8f4a2c') => {
+    at(G.pot, M.matte, C(col), p.clone().setY(p.y + size * 0.45), new THREE.Vector3(size, size * 0.9, size));
+    plant(p.clone().setY(p.y + size * 0.9), 0, size * 1.6, 6);
+  };
+
   /* ---------------------------------------------------------------------- */
   /* The room                                                                */
   /* ---------------------------------------------------------------------- */
@@ -292,35 +379,6 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       group.add(pane);
       // a deep sill inside
       put(i, G.box, M.wood, OAK, h.x, h.y - FLOOR - 0.03, 0.05, h.w + 0.3, 0.06, 0.2);
-    }
-  }
-  // the walls are timber-framed: oak studs over the plaster, a rail, and braces where there's room
-  {
-    const v0 = 0.98,
-      v1 = H - FLOOR - 0.24,
-      vr = 2.05;
-    for (let i = 0; i < 6; i++) {
-      if (i === 3) continue; // the herbarium's frames cover its wall
-      const holes = holesOf(i).map((h) => ({ x: -h.x, w: h.w }));
-      if (i === 2) holes.push({ x: 1.05, w: 1.5 }); // the chimney breast
-      const clear = (x: number, pad: number) => holes.every((h) => Math.abs(x - h.x) > h.w / 2 + pad);
-      const xs: number[] = [];
-      for (let x = -side / 2 + 0.5; x <= side / 2 - 0.5 + 1e-6; x += (side - 1.0) / 5) if (clear(x, 0.14)) xs.push(x);
-      for (const x of xs) put(i, G.box, M.wood, DARK, x, (v0 + v1) / 2, 0.045, 0.13, v1 - v0, 0.05);
-      const ends = [-side / 2 + 0.12, ...xs, side / 2 - 0.12];
-      for (let k = 0; k < ends.length - 1; k++) {
-        const a = ends[k],
-          b = ends[k + 1];
-        const segClear = holes.every((h) => h.x + h.w / 2 + 0.06 < a || h.x - h.w / 2 - 0.06 > b);
-        if (!segClear) continue;
-        put(i, G.box, M.wood, DARK, (a + b) / 2, vr, 0.045, b - a, 0.12, 0.05);
-        // a brace across the lower panel, leaning one way then the other
-        const dx = (b - a) * 0.82,
-          dy = vr - v0 - 0.1;
-        const L = Math.hypot(dx, dy);
-        const th = Math.atan2(-dx, dy) * (k % 2 ? -1 : 1);
-        put(i, G.box, M.wood, DARK, (a + b) / 2, (vr + v0) / 2, 0.042, 0.11, L, 0.045, 0, new THREE.Euler(0, 0, th));
-      }
     }
   }
   // oak posts in the corners
@@ -534,6 +592,7 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       for (let c = 0; c < 7; c++) put(i, G.box, M.drawer, sage.clone().multiplyScalar(0.92 + ((row + c) % 3) * 0.06), -0.9 + c * 0.3, 1.2 + row * 0.235, 0.37, 0.28, 0.215, 0.025);
     // open shelves, and what stands on them
     const glassCols = ['#8a4a14', '#a8641e', '#28406e', '#3c5f2f', '#6a1f24', '#c7b48a', '#2f6b6a'];
+    let glows = 0;
     for (const s of [-1, 1]) {
       for (let k = 0; k < 4; k++) {
         const y = 1.12 + k * 0.5;
@@ -545,8 +604,16 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
           const h = kind < 0.5 ? 0.18 + r() * 0.2 : 0.13 + r() * 0.12;
           const col = C(glassCols[Math.floor(r() * glassCols.length)]);
           if (kind < 0.5) put(i, G.bottle, M.glass, col, x + w / 2, y + 0.02 + h / 2 - h / 2, 0.22 + (r() - 0.5) * 0.08, w, h, w);
-          else if (kind < 0.8) {
+          else if (kind < 0.72) {
             put(i, G.apo, M.glass, col, x + w / 2, y + 0.02, 0.22, w * 1.2, h, w * 1.2);
+          } else if (kind < 0.86 && glows < 8) {
+            // a candle burning low in an amber jar
+            glows++;
+            put(i, G.jar, M.clear, C('#d08a3a'), x + w / 2, y + 0.02, 0.24, 0.13, 0.15, 0.13);
+            put(i, G.cone, M.flame, C('#ffcf7a'), x + w / 2, y + 0.12, 0.24, 0.028, 0.07, 0.028);
+            const gl = glowSprite('#ffb060', 0.55);
+            gl.position.copy(inWall(i, x + w / 2, y + 0.1, 0.24));
+            group.add(gl);
           } else put(i, G.jar, M.matte, C(r() < 0.5 ? '#d9cfb8' : '#8f6a45'), x + w / 2, y + 0.02, 0.22, w * 1.1, h * 0.8, w * 1.1);
           x += w + 0.03 + r() * 0.03;
         }
@@ -579,6 +646,19 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
         card(p, new THREE.Vector3(r() - 0.5, -0.3, r() - 0.5).normalize(), lav ? 4 : 0, lav ? C('#7a6aa8', 0.8 + r() * 0.3) : col.clone().multiplyScalar(0.8 + r() * 0.3), 0.45 + r() * 0.2, 0.6);
       }
       beam(G.rod, M.matte, C('#b9a37a'), top.clone().setY(top.y + 0.06), top.clone().setY(top.y - 0.05), 0.012);
+    }
+    // an old barrel on the floor, a crate of bottles packed in straw
+    put(i, G.barrel, M.barrel, C('#ffffff'), -1.85, 0.0, 1.0, 0.62, 0.82, 0.62, 0.4);
+    put(i, G.cyl, M.wood, OAK, -1.85, 0.83, 1.0, 0.5, 0.02, 0.5);
+    put(i, G.bottle, M.glass, C('#3c5f2f'), -1.95, 0.84, 1.0, 0.1, 0.3, 0.1);
+    put(i, G.pot, M.wicker, C('#ffffff'), -1.72, 0.92, 1.02, 0.22, 0.16, 0.22);
+    for (let k = 0; k < 5; k++) put(i, G.sph, M.matte, C(k % 2 ? '#c94a2a' : '#d9a441'), -1.72 + (r() - 0.5) * 0.1, 0.99, 1.02 + (r() - 0.5) * 0.1, 0.06, 0.06, 0.06);
+    {
+      const cx = 1.85;
+      for (const [w, d, dx, dz] of [[0.62, 0.03, 0, -0.2], [0.62, 0.03, 0, 0.2], [0.03, 0.4, -0.3, 0], [0.03, 0.4, 0.3, 0]] as [number, number, number, number][])
+        for (const y of [0.08, 0.22]) put(i, G.box, M.wood, PINE, cx + dx, y, 1.0 + dz, w, 0.11, d);
+      put(i, G.box, M.matte, C('#b89a5a'), cx, 0.28, 1.0, 0.58, 0.04, 0.38);
+      for (let k = 0; k < 6; k++) put(i, G.bottle, M.glass, C(glassCols[(k * 3) % glassCols.length]), cx - 0.2 + (k % 3) * 0.2, 0.12, 0.9 + Math.floor(k / 3) * 0.2, 0.1, 0.36 + r() * 0.05, 0.1);
     }
     // a library ladder leaning against the hutch
     for (const s of [-1, 1]) beam(G.box, M.wood, OAK, inWall(i, 0.95 + s * 0.2, 0, 0.95), inWall(i, 0.95 + s * 0.2, 2.9, 0.45), 0.05, 0.04);
@@ -617,6 +697,9 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     ember.position.copy(inWall(i, hx, 0.35, 0.45));
     group.add(ember);
     lights.push({ p: inWall(i, hx, 0.45, 0.6), w: 1.7, c: new THREE.Color(1.0, 0.5, 0.2) });
+    // an old map of the woods, pinned between the window and the chimney
+    put(i, G.box, M.map, C('#ffffff'), 0.02, 2.18, 0.03, 0.56, 0.42, 0.006, 0, new THREE.Euler(0, 0, 0.02));
+    for (const [px, py] of [[-0.25, 0.18], [0.25, 0.18], [-0.25, -0.18], [0.25, -0.18]]) put(i, G.sph, M.metal, BRASS, 0.02 + px, 2.18 + py, 0.04, 0.02, 0.02, 0.012);
     // a black kettle on a trivet
     put(i, G.sph, M.metal, IRON, hx + 0.12, 0.3, 0.32, 0.3, 0.24, 0.3);
     put(i, G.cone, M.metal, IRON, hx - 0.06, 0.36, 0.32, 0.05, 0.16, 0.05, 0, new THREE.Euler(0, 0, 0.9));
@@ -759,29 +842,66 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 3 Herbarium: pressed specimens framed round the window, a desk          */
+  /* 3 Herbarium: old botanical plates, bookcases, a desk                    */
   /* ---------------------------------------------------------------------- */
   {
     const i = 3;
-    for (const x of [-2.0, -1.25, 1.25, 2.0])
-      for (const y of [1.08, 1.72, 2.36]) {
-        const c = new THREE.Color().setRGB(r(), r(), 0, THREE.LinearSRGBColorSpace);
-        put(i, G.box, M.specimen, c, x + (r() - 0.5) * 0.04, y + (r() - 0.5) * 0.04, 0.025, 0.56, 0.6, 0.035, 0, new THREE.Euler(0, 0, (r() - 0.5) * 0.03));
+    // old botanical plates, framed, two rows either side of the window
+    const plateMat = plateMaterial(shared, lamps, plateAtlas());
+    let idx = 0;
+    for (const s of [-1, 1])
+      for (const y of [2.3, 1.64])
+        for (const x of [0.9, 1.42, 1.94]) {
+          const c = new THREE.Color().setRGB(idx / 16, 0, 0, THREE.LinearSRGBColorSpace);
+          put(i, G.box, plateMat, c, s * x + (r() - 0.5) * 0.02, y + (r() - 0.5) * 0.03, 0.03, 0.44, 0.56, 0.035, 0, new THREE.Euler(0, 0, (r() - 0.5) * 0.025));
+          idx++;
+        }
+    // low bookcases under them, full of old books, a globe and a bell jar on top
+    for (const s of [-1, 1]) {
+      const bx = s * 1.6;
+      put(i, G.box, M.wood, DARK, bx, 0.56, 0.02, 1.66, 1.12, 0.04);
+      for (const e of [-1, 1]) put(i, G.box, M.wood, OAK, bx + e * 0.82, 0.56, 0.17, 0.05, 1.12, 0.34);
+      put(i, G.box, M.wood, OAK, bx, 1.14, 0.18, 1.74, 0.05, 0.38);
+      for (const y of [0.04, 0.58]) {
+        put(i, G.box, M.wood, OAK, bx, y, 0.17, 1.6, 0.035, 0.32);
+        bookRow(i, bx - 0.78, bx + 0.78, y + 0.02, 0.15, 0.42);
       }
+    }
+    // the globe, on its stand
+    put(i, G.cyl, M.wood, DARK, -1.9, 1.18, 0.2, 0.16, 0.03, 0.16);
+    put(i, G.rod, M.metal, BRASS, -1.9, 1.24, 0.2, 0.02, 0.12, 0.02);
+    put(i, G.hook, M.metal, BRASS, -1.9, 1.42, 0.2, 0.35, 0.35, 0.35, 1.35, new THREE.Euler(0, 0, -Math.PI / 2 + 0.4));
+    put(i, G.sph, M.map, C('#ffffff'), -1.9, 1.42, 0.2, 0.3, 0.3, 0.3, 0.3, new THREE.Euler(0.3, 0, 0.35));
+    bookStack(i, -1.3, 1.165, 0.2, 4);
+    // a stoneware jug of dried lavender and yarrow
+    put(i, G.jar, M.matte, C('#d9cdb4'), 1.85, 1.16, 0.2, 0.17, 0.26, 0.17);
+    put(i, G.cyl, M.matte, C('#6a4a30'), 1.85, 1.3, 0.2, 0.172, 0.04, 0.172);
+    for (let k = 0; k < 16; k++) {
+      const a = r() * Math.PI * 2,
+        lean = 0.15 + r() * 0.35;
+      const tip = inWall(i, 1.85 + Math.cos(a) * lean * 0.45, 1.42 + 0.3 - lean * 0.2 + r() * 0.08, 0.2 + Math.sin(a) * lean * 0.3);
+      beam(G.rod, M.matte, C('#6f7346'), inWall(i, 1.85, 1.38, 0.2), tip, 0.006);
+      for (let j = 0; j < 4; j++) card(tip.clone().add(new THREE.Vector3(0, -j * 0.03, 0)), new THREE.Vector3(r() - 0.5, 0.6, r() - 0.5).normalize(), 2, k % 3 ? C('#7d68a8', 0.9) : C('#e8dcb8'), 0.22);
+    }
+    bookStack(i, 1.3, 1.165, 0.2, 3);
     // the writing desk, its drawers, and an open book of the Wood Wide Web
-    put(i, G.box, M.wood, OAK, 0, 0.78, 0.45, 1.55, 0.05, 0.7);
-    put(i, G.box, M.wood, DARK, 0, 0.64, 0.45, 1.45, 0.22, 0.62);
-    for (const s of [-1, 1]) for (const dd of [-1, 1]) put(i, G.box, M.wood, DARK, s * 0.68, 0.38, 0.45 + dd * 0.26, 0.06, 0.76, 0.06);
-    for (const s of [-1, 1]) put(i, G.box, M.drawer, OAK, s * 0.36, 0.64, 0.765, 0.62, 0.18, 0.02);
+    put(i, G.box, M.wood, OAK, 0, 0.78, 0.45, 1.25, 0.05, 0.7);
+    put(i, G.box, M.wood, DARK, 0, 0.64, 0.45, 1.15, 0.22, 0.62);
+    for (const s of [-1, 1]) for (const dd of [-1, 1]) put(i, G.box, M.wood, DARK, s * 0.55, 0.38, 0.45 + dd * 0.26, 0.06, 0.76, 0.06);
+    for (const s of [-1, 1]) put(i, G.box, M.drawer, OAK, s * 0.28, 0.64, 0.765, 0.5, 0.18, 0.02);
     for (const s of [-1, 1]) put(i, G.box, M.page, PAPER, s * 0.2, 0.83, 0.5, 0.38, 0.5, 0.012, 0, new THREE.Euler(-Math.PI / 2 + 0.05, s * 0.12, 0));
     put(i, G.box, M.wood, C('#4a2e1a'), 0, 0.81, 0.5, 0.84, 0.03, 0.54);
+    bookStack(i, -0.42, 0.805, 0.28, 5);
     // a magnifying glass, an inkwell and a quill, a candle
-    put(i, G.ring, M.metal, BRASS, 0.55, 0.82, 0.38, 0.16, 0.16, 0.16, 0, new THREE.Euler(Math.PI / 2, 0, 0));
-    put(i, G.rod, M.wood, DARK, 0.62, 0.82, 0.24, 0.03, 0.18, 0.03, 0, new THREE.Euler(Math.PI / 2, 0, 0.5));
-    put(i, G.cyl, M.glass, C('#1a1f3a'), -0.58, 0.85, 0.34, 0.09, 0.08, 0.09);
-    put(i, G.cone, M.matte, C('#efe9dc'), -0.55, 0.98, 0.33, 0.03, 0.28, 0.01, 0, new THREE.Euler(0.3, 0, -0.3));
-    put(i, G.cyl, M.matte, C('#efe6cf'), -0.4, 0.92, 0.6, 0.05, 0.22, 0.05);
-    put(i, G.cone, M.flame, C('#ffcf7a'), -0.4, 1.06, 0.6, 0.025, 0.06, 0.025);
+    put(i, G.ring, M.metal, BRASS, 0.5, 0.82, 0.38, 0.16, 0.16, 0.16, 0, new THREE.Euler(Math.PI / 2, 0, 0));
+    put(i, G.rod, M.wood, DARK, 0.56, 0.82, 0.24, 0.03, 0.18, 0.03, 0, new THREE.Euler(Math.PI / 2, 0, 0.5));
+    put(i, G.cyl, M.glass, C('#1a1f3a'), -0.18, 0.85, 0.28, 0.09, 0.08, 0.09);
+    put(i, G.cone, M.matte, C('#efe9dc'), -0.15, 0.98, 0.27, 0.03, 0.28, 0.01, 0, new THREE.Euler(0.3, 0, -0.3));
+    put(i, G.cyl, M.matte, C('#efe6cf'), 0.4, 0.92, 0.62, 0.05, 0.22, 0.05);
+    put(i, G.cone, M.flame, C('#ffcf7a'), 0.4, 1.06, 0.62, 0.025, 0.06, 0.025);
+    // a fern in a pot on the desk's corner
+    put(i, G.pot, M.matte, C('#a65a35'), -0.5, 0.88, 0.62, 0.14, 0.12, 0.14);
+    plant(inWall(i, -0.5, 0.95, 0.62), 0, 0.22, 6);
     // a chair pushed in
     put(i, G.box, M.wood, OAK, 0, 0.46, 1.05, 0.48, 0.05, 0.44);
     for (const s of [-1, 1]) for (const dd of [-1, 1]) put(i, G.box, M.wood, DARK, s * 0.2, 0.23, 1.05 + dd * 0.18, 0.04, 0.46, 0.04);
@@ -789,64 +909,188 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 5 Crystals: glass cabinets, and a stepped stand in the window           */
+  /* 5 Crystals: cubby boxes, a triangle shelf, live-edge shelves and a bench */
   /* ---------------------------------------------------------------------- */
-  const crystalMeshes: THREE.Mesh[] = [];
   {
     const i = 5;
-    const kinds: [string, string, string?][] = [
-      ['#7a3fb0', '#e3b8ff'],
-      ['#c9a0b8', '#ffe6f2'],
-      ['#e8eef5', '#ffffff'],
-      ['#3d7a6a', '#9ff0d8'],
-      ['#c98a2e', '#ffe2a0'],
-      ['#2a3f7a', '#a8c4ff', 'iridescent'],
-    ];
-    const mats = kinds.map(([a, b, sheen]) => crystalMaterial(shared, { colors: [a, b], sheen } as unknown as Parameters<typeof crystalMaterial>[1]));
-    const geos = [0, 1, 2, 3].map((k) => clusterGeometry(31 + k * 17));
-    const crystal = (x: number, y: number, d: number, s: number) => {
-      const m = new THREE.Mesh(geos[Math.floor(r() * geos.length)], mats[Math.floor(r() * mats.length)]);
-      m.position.copy(inWall(i, x, y, d));
-      m.rotation.y = r() * 6.28;
-      m.scale.setScalar(s);
-      group.add(m);
-      crystalMeshes.push(m);
-    };
-    // two tall cabinets, glazed, with shelves of crystals and tumbled stones
-    for (const s of [-1, 1]) {
-      const cx = s * 1.65;
-      put(i, G.box, M.wood, DARK, cx, 1.2, 0.03, 1.0, 2.4, 0.05);
-      for (const e of [-1, 1]) put(i, G.box, M.wood, OAK, cx + e * 0.49, 1.2, 0.22, 0.05, 2.4, 0.42);
-      put(i, G.box, M.wood, OAK, cx, 2.43, 0.23, 1.08, 0.08, 0.46);
-      put(i, G.box, M.wood, OAK, cx, 0.05, 0.22, 1.0, 0.1, 0.44);
-      for (let k = 0; k < 4; k++) {
-        const y = 0.38 + k * 0.52;
-        put(i, G.box, M.wood, OAK, cx, y, 0.22, 0.94, 0.03, 0.4);
-        crystal(cx - 0.22, y + 0.02, 0.22, 0.22 + r() * 0.1);
-        crystal(cx + 0.2, y + 0.02, 0.24, 0.18 + r() * 0.1);
-        for (let t = 0; t < 4; t++) {
-          const tc = ['#e2b9d4', '#7a3fb0', '#3d7a6a', '#c98a2e', '#1c1c1c', '#d8d2c4'][Math.floor(r() * 6)];
-          put(i, G.sph, M.glass, C(tc), cx - 0.05 + (r() - 0.5) * 0.25, y + 0.04, 0.14 + r() * 0.1, 0.06 + r() * 0.03, 0.045, 0.06);
+    const K = stoneKit();
+    const SM = mineralMaterial(shared, lamps);
+    const addS = (geo: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.Color) => B.add(geo, SM, m, c);
+    const q0 = (turn = 0) => new THREE.Quaternion().setFromAxisAngle(up, inYaw(i) + turn);
+    /** A placement on this wall: the foot of a thing at (x, y, d), turned about y. */
+    const wm = (x: number, y: number, d: number, turn = 0) => new THREE.Matrix4().compose(inWall(i, x, y, d), q0(turn), new THREE.Vector3(1, 1, 1));
+    const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
+    const STAIN = C('#3e2114'),
+      STAIN2 = C('#2a160d'),
+      WALNUT = C('#5b3a22');
+    /** A stone that fits a space w wide and h high, its foot at (x, y, d). */
+    const specimen = (x: number, y: number, d: number, w: number, h: number) => {
+      const k = r();
+      const m = wm(x, y, d, r() * 6.28);
+      if (k < 0.5) {
+        const sc = Math.min(w, h * 1.4) * (0.65 + r() * 0.25);
+        addS(pick(K.rocks), m.multiply(new THREE.Matrix4().makeScale(sc, sc * (0.65 + r() * 0.5), sc * (0.7 + r() * 0.3))), stoneColor(pick(RAW_MINERALS), 0.05 + r() * 0.15, r()));
+      } else if (k < 0.62 && h > w * 1.4) {
+        const sc = h * 0.85;
+        addS(K.tower, m.multiply(new THREE.Matrix4().makeScale(sc * 0.55, sc, sc * 0.55)), stoneColor(pick(POLISHED_MINERALS), 0.9, r()));
+      } else if (k < 0.75) {
+        addCluster(K, addS, m, Math.min(w, h * 1.6) * 0.7, r() < 0.7 ? MIN.amethyst : r() < 0.5 ? MIN.clearQuartz : MIN.citrine, r);
+      } else {
+        // a few tumbled stones
+        for (let t = 0; t < 2 + Math.floor(r() * 2); t++) {
+          const sc = Math.min(w, h) * (0.3 + r() * 0.15);
+          addS(pick(K.pebbles), wm(x + (r() - 0.5) * w * 0.5, y, d + (r() - 0.5) * 0.06, r() * 6.28).multiply(new THREE.Matrix4().makeScale(sc, sc, sc * 0.8)), stoneColor(pick(POLISHED_MINERALS), 0.85, r()));
         }
       }
-      // the glass doors, with their glazing bars
-      const door = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 2.3), innerGlassMaterial(shared, new THREE.Vector2(2, 4)));
-      door.position.copy(inWall(i, cx, 1.2, 0.44));
-      door.rotation.y = inYaw(i);
-      group.add(door);
-      // a candle on top
-      put(i, G.cyl, M.matte, C('#efe6cf'), cx, 2.58, 0.25, 0.06, 0.22, 0.06);
-      put(i, G.cone, M.flame, C('#ffcf7a'), cx, 2.73, 0.25, 0.028, 0.07, 0.028);
+    };
+    /** A sphere on a little brass stand. */
+    const sphereOnStand = (x: number, y: number, d: number, size: number, mineral: number) => {
+      put(i, G.ring, M.metal, BRASS, x, y + size * 0.12, d, size * 0.62, size * 0.62, size * 0.9, 0, new THREE.Euler(Math.PI / 2, 0, 0));
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        put(i, G.rod, M.metal, BRASS, x + Math.cos(a) * size * 0.22, y + size * 0.06, d + Math.sin(a) * size * 0.22, size * 0.05, size * 0.14, size * 0.05);
+      }
+      addS(K.ball, wm(x, y + size * 0.6, d).multiply(new THREE.Matrix4().makeScale(size, size, size)), stoneColor(mineral, 1, r()));
+    };
+    /** A live-edge slab, its straight back to the wall, w wide and about dd deep, top at y. */
+    const liveEdge = (x: number, y: number, w: number, dd: number, seed: number) => {
+      const sh = new THREE.Shape();
+      sh.moveTo(-w / 2, 0);
+      const n = 24;
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const xx = -w / 2 + t * w;
+        const edge = dd * (0.8 + 0.2 * Math.sin(t * 9 + seed) * Math.cos(t * 4.3 + seed * 2)) * (1 - 0.35 * Math.pow(Math.abs(t * 2 - 1), 3));
+        sh.lineTo(xx, edge);
+      }
+      sh.lineTo(w / 2, 0);
+      sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1 });
+      g.rotateX(Math.PI / 2);
+      put(i, g, M.wood, WALNUT, x, y, 0.0, 1, 1, 1);
+      // iron brackets beneath
+      for (const s of [-1, 1]) put(i, G.box, M.metal, IRON, x + s * w * 0.32, y - 0.12, 0.08, 0.025, 0.22, 0.14);
+    };
+
+    // left: a wall of dark-stained cubby boxes, some divided, a stone in every space
+    {
+      const cx = -1.58,
+        bw = 0.43,
+        bh = 0.38,
+        dep = 0.2,
+        y0 = 0.64;
+      for (let col = 0; col < 3; col++)
+        for (let row = 0; row < 4; row++) {
+          const x = cx + (col - 1) * (bw + 0.012);
+          const y = y0 + row * (bh + 0.012);
+          put(i, G.box, M.wood, STAIN2, x, y + bh / 2, 0.012, bw, bh, 0.02);
+          put(i, G.box, M.wood, STAIN, x, y + 0.008, dep / 2, bw, 0.016, dep);
+          put(i, G.box, M.wood, STAIN, x, y + bh - 0.008, dep / 2, bw, 0.016, dep);
+          for (const e of [-1, 1]) put(i, G.box, M.wood, STAIN, x + e * (bw / 2 - 0.008), y + bh / 2, dep / 2, 0.016, bh, dep);
+          // how this box is divided
+          const kind = Math.floor(r() * 4);
+          const cells: [number, number, number, number][] = [];
+          if (kind === 0) cells.push([x, y, bw, bh]);
+          else if (kind === 1) {
+            put(i, G.box, M.wood, STAIN, x, y + bh / 2, dep / 2, 0.012, bh, dep);
+            for (const e of [-1, 1]) cells.push([x + e * bw * 0.25, y, bw / 2, bh]);
+          } else if (kind === 2) {
+            put(i, G.box, M.wood, STAIN, x, y + bh / 2, dep / 2, 0.012, bh, dep);
+            put(i, G.box, M.wood, STAIN, x, y + bh / 2, dep / 2, bw, 0.012, dep);
+            for (const e of [-1, 1]) for (const f of [0, 1]) cells.push([x + e * bw * 0.25, y + f * bh / 2, bw / 2, bh / 2]);
+          } else {
+            put(i, G.box, M.wood, STAIN, x - bw / 6, y + bh / 2, dep / 2, 0.012, bh, dep);
+            put(i, G.box, M.wood, STAIN, x + bw / 6, y + bh / 2, dep / 2, 0.012, bh, dep);
+            for (const e of [-1, 0, 1]) cells.push([x + e * bw / 3, y, bw / 3, bh]);
+          }
+          for (const [ccx, ccy, cw, ch] of cells) specimen(ccx, ccy + 0.016, dep * 0.5, cw * 0.8, ch * 0.8);
+        }
+      // more on top of the boxes, the bigger pieces
+      const top = y0 + 4 * (bh + 0.012);
+      for (let k = 0; k < 5; k++) specimen(cx - 0.6 + k * 0.3 + (r() - 0.5) * 0.06, top, 0.1, 0.24, 0.3);
+      // and on the floor below: a big amethyst cluster and a basket of tumbled stones
+      addCluster(K, addS, wm(-1.9, 0, 0.42, 0.4), 0.46, MIN.amethyst, r);
+      put(i, G.pot, M.wicker, C('#ffffff'), -1.1, 0.1, 0.42, 0.42, 0.2, 0.34);
+      for (let k = 0; k < 16; k++) {
+        const sc = 0.05 + r() * 0.03;
+        addS(pick(K.pebbles), wm(-1.1 + (r() - 0.5) * 0.28, 0.17 + r() * 0.04, 0.42 + (r() - 0.5) * 0.2, r() * 6.28).multiply(new THREE.Matrix4().makeScale(sc, sc, sc * 0.8)), stoneColor(pick(POLISHED_MINERALS), 0.85, r()));
+      }
     }
-    // the stepped stand under the window: the biggest clusters, and a crystal ball
-    for (let k = 0; k < 3; k++) put(i, G.box, M.wood, OAK, 0, 0.2 + k * 0.28, 0.55 - k * 0.15, 1.1 - k * 0.2, 0.06, 0.3);
-    for (let k = 0; k < 3; k++) for (let j = 0; j < 2 + (k < 2 ? 1 : 0); j++) crystal(-0.4 + k * 0.1 + j * 0.35, 0.23 + k * 0.28, 0.55 - k * 0.15, 0.4 + r() * 0.25);
-    put(i, G.cyl, M.metal, BRASS, 0, 0.88, 0.25, 0.14, 0.08, 0.14);
-    put(i, G.sph, M.glass, C('#9fb6d8'), 0, 1.0, 0.25, 0.2, 0.2, 0.2);
-    const ballGlow = glowSprite('#b9c8ff', 0.8);
-    ballGlow.position.copy(inWall(i, 0, 1.0, 0.25));
-    group.add(ballGlow);
-    lights.push({ p: inWall(i, 0, 1.3, 0.6), w: 0.45, c: new THREE.Color(0.75, 0.7, 1.0) });
+
+    // right: a triangle shelf over two live-edge shelves
+    {
+      const cx = 1.6,
+        yb = 1.42,
+        W = 1.15,
+        Ht = 1.3,
+        dep = 0.18;
+      const tri = new THREE.Shape();
+      tri.moveTo(-W / 2, 0);
+      tri.lineTo(W / 2, 0);
+      tri.lineTo(0, Ht);
+      tri.closePath();
+      put(i, new THREE.ShapeGeometry(tri), M.wood, STAIN2, cx, yb, 0.012, 1, 1, 1);
+      const side = Math.hypot(W / 2, Ht);
+      for (const s of [-1, 1]) {
+        const th = Math.atan2(s * (W / 2), Ht) * 1;
+        put(i, G.box, M.wood, STAIN, cx + s * W / 4, yb + Ht / 2, dep / 2, 0.035, side + 0.04, dep, 0, new THREE.Euler(0, 0, th));
+      }
+      put(i, G.box, M.wood, STAIN, cx, yb, dep / 2, W + 0.04, 0.035, dep);
+      const widthAt = (f: number) => W * (1 - f);
+      for (const f of [0.22, 0.45, 0.66, 0.84]) put(i, G.box, M.wood, STAIN, cx, yb + f * Ht, dep / 2, widthAt(f) - 0.03, 0.022, dep);
+      // the inverted triangle in the middle row: two boards in a V
+      for (const s of [-1, 1]) put(i, G.box, M.wood, STAIN, cx + s * 0.11, yb + 0.335 * Ht, dep / 2, 0.02, 0.3, dep, 0, new THREE.Euler(0, 0, s * 0.55));
+      const rows: [number, number][] = [
+        [0.0, 0.22],
+        [0.22, 0.45],
+        [0.45, 0.66],
+        [0.66, 0.84],
+      ];
+      for (const [f0, f1] of rows) {
+        const wdt = widthAt(f1) - 0.08;
+        const n = Math.max(1, Math.round(wdt / 0.16));
+        for (let k = 0; k < n; k++) specimen(cx - wdt / 2 + (k + 0.5) * (wdt / n), yb + f0 * Ht + 0.02, dep * 0.5, Math.min(0.15, wdt / n), (f1 - f0) * Ht * 0.8);
+      }
+      // a single point at the top
+      addS(K.tower, wm(cx, yb + 0.85 * Ht, dep * 0.5).multiply(new THREE.Matrix4().makeScale(0.06, 0.13, 0.06)), stoneColor(MIN.clearQuartz, 0.95, 0.5));
+
+      liveEdge(cx, 1.16, 1.3, 0.3, 1.3);
+      sphereOnStand(cx - 0.42, 1.16, 0.15, 0.15, MIN.roseQuartz);
+      sphereOnStand(cx + 0.1, 1.16, 0.16, 0.12, MIN.labradorite);
+      addGeode(K, addS, wm(cx + 0.45, 1.16 + 0.1, 0.13), 0.2, r);
+      liveEdge(cx, 0.6, 1.4, 0.34, 4.1);
+      for (let k = 0; k < 4; k++) addS(K.tower, wm(cx - 0.5 + k * 0.12, 0.6, 0.15 + (k % 2) * 0.06).multiply(new THREE.Matrix4().makeScale(0.06, 0.12 + r() * 0.1, 0.06)), stoneColor([MIN.fluorite, MIN.amethyst, MIN.citrine, MIN.roseQuartz][k], 0.95, r()));
+      addCluster(K, addS, wm(cx + 0.05, 0.6, 0.17), 0.22, MIN.amethyst, r);
+      sphereOnStand(cx + 0.48, 0.6, 0.16, 0.14, MIN.malachite);
+      // a big geode on the floor
+      addGeode(K, addS, wm(cx + 0.25, 0.25, 0.4, -0.2), 0.5, r);
+      addS(pick(K.rocks), wm(cx - 0.4, 0, 0.45).multiply(new THREE.Matrix4().makeScale(0.36, 0.3, 0.3)), stoneColor(MIN.roseQuartz, 0.15, 0.6));
+    }
+
+    // under the window: a live-edge bench of the best pieces, and a lamp of a candle
+    {
+      liveEdge(0, 0.72, 1.55, 0.42, 7.7);
+      for (const s of [-1, 1]) put(i, G.cyl, M.wood, C('#3a2716'), s * 0.55, 0.36, 0.22, 0.16, 0.72, 0.16);
+      addGeode(K, addS, wm(-0.52, 0.72 + 0.13, 0.22, 0.15), 0.3, r);
+      sphereOnStand(-0.12, 0.72, 0.26, 0.17, MIN.amethyst);
+      for (let k = 0; k < 4; k++)
+        addS(K.tower, wm(0.15 + k * 0.08, 0.72, 0.2 + (k % 2) * 0.08).multiply(new THREE.Matrix4().makeScale(0.07, 0.14 + r() * 0.12, 0.07)), stoneColor([MIN.clearQuartz, MIN.amazonite, MIN.smoky, MIN.honeyCalcite][k], 0.95, r()));
+      // a labradorite palm stone and a bowl of tumbled stones
+      addS(K.pebbles[0], wm(0.58, 0.72, 0.3, 0.6).multiply(new THREE.Matrix4().makeScale(0.13, 0.12, 0.09)), stoneColor(MIN.labradorite, 1, 0.6));
+      put(i, G.pot, M.wood, WALNUT, 0.25, 0.75, 0.38, 0.26, 0.06, 0.26, 0, new THREE.Euler(Math.PI, 0, 0));
+      for (let k = 0; k < 9; k++) {
+        const sc = 0.04 + r() * 0.02;
+        addS(pick(K.pebbles), wm(0.25 + (r() - 0.5) * 0.14, 0.76, 0.38 + (r() - 0.5) * 0.12, r() * 6.28).multiply(new THREE.Matrix4().makeScale(sc, sc, sc * 0.8)), stoneColor(pick(POLISHED_MINERALS), 0.9, r()));
+      }
+      // an old book on minerals, a candle in a holder
+      put(i, G.box, M.book, C('#4a2a1a'), -0.72, 0.74 + 0.03, 0.3, 0.2, 0.05, 0.26, 0.3, new THREE.Euler(0, 0, 0));
+      put(i, G.cyl, M.matte, C('#efe6cf'), 0.72, 0.84, 0.22, 0.05, 0.2, 0.05);
+      put(i, G.cone, M.flame, C('#ffcf7a'), 0.72, 0.97, 0.22, 0.025, 0.06, 0.025);
+      const cg = glowSprite('#ffc27a', 0.5);
+      cg.position.copy(inWall(i, 0.72, 0.98, 0.22));
+      group.add(cg);
+    }
+    lights.push({ p: inWall(i, 0, 1.35, 0.7), w: 0.6, c: new THREE.Color(1.0, 0.78, 0.5) });
   }
 
   /* ---------------------------------------------------------------------- */
@@ -861,13 +1105,15 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       put(i, G.box, M.wood, OAK, rx + s * 0.72, 0.03, 0.62, 0.08, 0.05, 0.5);
     }
     put(i, G.rod, M.metal, BRASS, rx, 1.78, 0.62, 0.035, 1.5, 0.035, 0, new THREE.Euler(0, 0, Math.PI / 2));
-    const cloth = ['#b8862f', '#8a3b22', '#5f6b47', '#e3d6bd', '#3e526e', '#6a3a4e', '#7a5a3a'];
-    for (let k = 0; k < 7; k++) {
-      const x = rx - 0.6 + k * 0.2 + (r() - 0.5) * 0.04;
-      const dress = r() < 0.55;
-      const len = dress ? 0.95 + r() * 0.3 : 0.8 + r() * 0.2;
-      put(i, dress ? G.dress : G.coat, M.matte, C(cloth[k % cloth.length]), x, 1.72 - len, 0.62, dress ? 0.5 : 0.55, len, 0.09, Math.PI / 2 + (r() - 0.5) * 0.2);
-      put(i, G.hook, M.wood, PINE, x, 1.72, 0.62, 0.32, 0.12, 0.32, Math.PI / 2);
+    const cloth = ['#b8862f', '#8a3b22', '#5f6b47', '#e3d6bd', '#3e526e', '#6a3a4e', '#7a5a3a', '#a8946a', '#2f3d33', '#9c5a3c', '#c9b48a'];
+    for (let k = 0; k < 11; k++) {
+      const x = rx - 0.65 + k * 0.13 + (r() - 0.5) * 0.03;
+      const kind = r();
+      const geo = kind < 0.4 ? G.dress : kind < 0.75 ? G.coat : G.shirt;
+      const len = geo === G.dress ? 1.0 + r() * 0.25 : geo === G.coat ? 0.95 + r() * 0.15 : 0.62 + r() * 0.1;
+      put(i, geo, M.matte, C(cloth[(k * 7) % cloth.length], 0.85 + r() * 0.3), x, 1.68 - len, 0.62, 1, len, 1, Math.PI / 2 + (r() - 0.5) * 0.25);
+      put(i, G.hook, M.wood, PINE, x, 1.7, 0.62, 0.42, 0.1, 0.42, Math.PI / 2);
+      put(i, G.rod, M.metal, BRASS, x, 1.75, 0.62, 0.01, 0.07, 0.01);
     }
     // a steamer trunk under the window on the right, a hat and folded jumpers on it
     const tx = 1.95;
@@ -876,9 +1122,18 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     put(i, G.box, M.metal, C('#3a2a1a'), tx, 0.4, 0.42, 0.97, 0.04, 0.57);
     put(i, G.box, M.matte, C('#c9b48a'), tx - 0.15, 0.57, 0.42, 0.4, 0.1, 0.3);
     put(i, G.box, M.matte, C('#6a3a4e'), tx - 0.15, 0.66, 0.42, 0.36, 0.08, 0.28);
-    put(i, G.cyl, M.matte, C('#3a2c22'), tx + 0.25, 0.54, 0.42, 0.42, 0.02, 0.42);
-    put(i, G.cyl, M.matte, C('#3a2c22'), tx + 0.25, 0.6, 0.42, 0.22, 0.12, 0.22);
-    put(i, G.cyl, M.matte, C('#8a3b22'), tx + 0.25, 0.57, 0.42, 0.23, 0.03, 0.23);
+    // an old hand-crank sewing machine, black and gold, for the mending and the making-new
+    const sx = tx + 0.22;
+    put(i, G.box, M.wood, OAK, sx, 0.54, 0.42, 0.5, 0.04, 0.3);
+    put(i, G.box, M.metal, C('#171512'), sx + 0.16, 0.66, 0.42, 0.09, 0.2, 0.12);
+    put(i, G.box, M.metal, C('#171512'), sx - 0.02, 0.79, 0.42, 0.42, 0.08, 0.11);
+    put(i, G.box, M.metal, C('#171512'), sx - 0.18, 0.7, 0.42, 0.08, 0.12, 0.1);
+    put(i, G.rod, M.metal, C('#a8a8a0'), sx - 0.2, 0.6, 0.42, 0.012, 0.08, 0.012);
+    put(i, G.box, M.metal, C('#c9a24a'), sx - 0.02, 0.79, 0.478, 0.3, 0.012, 0.002);
+    put(i, G.cyl, M.metal, C('#2a2622'), sx + 0.27, 0.72, 0.42, 0.18, 0.025, 0.18, 0, new THREE.Euler(0, 0, Math.PI / 2));
+    put(i, G.rod, M.metal, BRASS, sx + 0.29, 0.66, 0.46, 0.015, 0.09, 0.015, 0, new THREE.Euler(Math.PI / 2, 0, 0));
+    put(i, G.cyl, M.matte, C('#c9b48a'), sx + 0.04, 0.6, 0.53, 0.05, 0.05, 0.05);
+    put(i, G.cyl, M.matte, C('#8a3b22'), sx + 0.12, 0.6, 0.55, 0.05, 0.05, 0.05);
     // a coat stand by the door, a scarf and a hat on it
     const cx = 1.1;
     put(i, G.rod, M.wood, DARK, cx, 0.95, 0.75, 0.05, 1.9, 0.05);
@@ -886,12 +1141,15 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       put(i, G.box, M.wood, DARK, cx + Math.cos(a) * 0.16, 0.04, 0.75 + Math.sin(a) * 0.16, 0.36, 0.04, 0.05, -a);
       put(i, G.rod, M.wood, DARK, cx + Math.cos(a + 1) * 0.1, 1.82, 0.75 + Math.sin(a + 1) * 0.1, 0.025, 0.22, 0.025, 0, new THREE.Euler(Math.sin(a + 1) * 0.6, 0, -Math.cos(a + 1) * 0.6));
     }
-    put(i, G.box, M.matte, C('#b8862f'), cx + 0.06, 1.45, 0.82, 0.12, 0.7, 0.05, 0.3);
+    put(i, G.coat, M.matte, C('#6b4a32'), cx + 0.02, 0.95, 0.78, 0.9, 0.92, 0.9, 0.6);
     put(i, G.cyl, M.matte, C('#2c2a2a'), cx, 1.94, 0.75, 0.38, 0.02, 0.38);
     put(i, G.cyl, M.matte, C('#2c2a2a'), cx, 2.01, 0.75, 0.2, 0.13, 0.2);
     // an oval mirror leaning in the corner
     put(i, G.cyl, M.metal, BRASS, -0.98, 0.95, 0.22, 0.62, 0.04, 1.5, 0, new THREE.Euler(Math.PI / 2 - 0.12, 0, 0));
-    put(i, G.cyl, M.glass, C('#6f7c86'), -0.98, 0.95, 0.245, 0.53, 0.04, 1.39, 0, new THREE.Euler(Math.PI / 2 - 0.12, 0, 0));
+    put(i, G.cyl, M.clear, C('#262e34'), -0.98, 0.95, 0.245, 0.53, 0.04, 1.39, 0, new THREE.Euler(Math.PI / 2 - 0.12, 0, 0));
+    // a wicker basket of folded scarves at its foot, ivy creeping in from the window
+    put(i, G.pot, M.wicker, C('#ffffff'), -0.62, 0.17, 0.4, 0.42, 0.34, 0.34);
+    for (const [c, dx] of [['#8a3b22', -0.08], ['#c9b48a', 0.06], ['#5f6b47', 0]] as [string, number][]) put(i, G.sph, M.matte, C(c), -0.62 + dx, 0.34, 0.4 + dx, 0.24, 0.1, 0.2);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -901,7 +1159,8 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
     const tex = boardAtlas(ROOM_NAMES);
     const mat = boardMaterial(shared, lamps, tex);
     for (let i = 0; i < 6; i++) {
-      const g = new THREE.PlaneGeometry(1.32, 0.29);
+      const bw = i === 1 ? 1.7 : 1.32;
+      const g = new THREE.PlaneGeometry(bw, i === 1 ? 0.372 : 0.29);
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let k = 0; k < uv.count; k++) uv.setY(k, (5 - i + uv.getY(k)) / 6);
       const m = new THREE.Mesh(g, mat);
@@ -910,8 +1169,139 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
       m.position.copy(inWall(i, 0, y - FLOOR, d));
       m.rotation.y = inYaw(i);
       group.add(m);
-      put(i, G.box, M.wood, DARK, 0, y - FLOOR, d - 0.025, 1.38, 0.34, 0.04);
-      for (const s of [-1, 1]) beam(G.rod, M.metal, IRON, inWall(i, s * 0.55, y - FLOOR + 0.15, d - 0.02), inWall(i, s * 0.55, H - FLOOR + 0.25, d - 0.02), 0.012);
+      put(i, G.box, M.wood, DARK, 0, y - FLOOR, d - 0.025, bw + 0.06, i === 1 ? 0.42 : 0.34, 0.04);
+      for (const s of [-1, 1]) beam(G.rod, M.metal, IRON, inWall(i, s * bw * 0.42, y - FLOOR + (i === 1 ? 0.19 : 0.15), d - 0.02), inWall(i, s * bw * 0.42, H - FLOOR + 0.25, d - 0.02), 0.012);
+      // a sprig of ivy along the top of each board
+      ivyLine(inWall(i, -bw * 0.5, y - FLOOR + 0.17, d), inWall(i, -bw * (0.1 + r() * 0.3), y - FLOOR + 0.17, d), 40, 1.5);
+    }
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Old bulbs strung across the ceiling                                     */
+  /* ---------------------------------------------------------------------- */
+  const bulbPos: number[] = [];
+  const bulbSeed: number[] = [];
+  {
+    const WIRE = C('#15100c');
+    const swag = (a: THREE.Vector3, b: THREE.Vector3, sag: number, spacing = 0.3) => {
+      const n = Math.max(2, Math.ceil(a.distanceTo(b) / spacing));
+      let prev = a.clone();
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        const p = a.clone().lerp(b, t);
+        p.y -= Math.sin(Math.PI * t) * sag;
+        beam(G.rod, M.matte, WIRE, prev, p, 0.008);
+        if (k < n) {
+          bulbPos.push(p.x, p.y - 0.06, p.z);
+          bulbSeed.push(r());
+          beam(G.rod, M.matte, WIRE, p, p.clone().setY(p.y - 0.045), 0.012);
+        }
+        prev = p;
+      }
+    };
+    const c0 = 1 / Math.cos(Math.PI / 6);
+    const corner = (k: number, rad: number, y: number) => new THREE.Vector3(Math.cos((k * Math.PI) / 3) * rad, y, Math.sin((k * Math.PI) / 3) * rad);
+    // along the top of each wall, corner to corner
+    for (let k = 0; k < 6; k++) swag(corner(k, IN_AP * c0 - 0.2, H - 0.06), corner(k + 1, IN_AP * c0 - 0.2, H - 0.06), 0.32);
+    // and a ring of swags between the tie beams, round the tree
+    for (let k = 0; k < 6; k++) swag(corner(k, 2.5, H - 0.02), corner(k + 1, 2.5, H - 0.02), 0.42, 0.28);
+  }
+  const bulbMat = bulbMaterial(shared);
+  {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(bulbPos, 3));
+    g.setAttribute('aSeed', new THREE.Float32BufferAttribute(bulbSeed, 1));
+    const pts = new THREE.Points(g, bulbMat);
+    pts.frustumCulled = false;
+    group.add(pts);
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Green everywhere: ivy on the beams and posts, trailing down; ferns,     */
+  /* moss and mushrooms among the roots; hanging baskets                     */
+  /* ---------------------------------------------------------------------- */
+  {
+    const c0 = 1 / Math.cos(Math.PI / 6);
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      // along the tie beams, most of their length
+      const t0 = 0.1 + r() * 0.3;
+      ivyLine(dir.clone().multiplyScalar(IN_AP * c0 - 0.3).setY(H + 0.2), dir.clone().multiplyScalar(1.2 + t0 * 2).setY(H + 0.2), 30, 0.9);
+      // up the corner posts from the floor, the ivy thinning as it climbs
+      if (k !== 1 && k !== 2) ivyClimb(dir.clone().multiplyScalar(IN_AP * c0 - 0.25).setY(FLOOR), dir.clone().multiplyScalar(IN_AP * c0 - 0.25).setY(H), dir.clone().negate(), 26);
+      // a little way up the hip rafters
+      const p0 = dir.clone().multiplyScalar((CEIL.ap0 - 0.15) * c0).setY(CEIL.y0 + 0.05);
+      const p1 = dir.clone().multiplyScalar((CEIL.ap1 + 0.05) * c0).setY(CEIL.y1);
+      ivyLine(p0, p0.clone().lerp(p1, 0.25 + r() * 0.35), 26, 0.4, new THREE.Vector3(0, -1, 0));
+    }
+    // along the top of the walls, in runs
+    for (let i = 0; i < 6; i++) {
+      const x0 = -side / 2 + 0.2 + r() * 1.2;
+      const x1 = side / 2 - 0.2 - r() * 1.2;
+      ivyLine(inWall(i, x0, H - FLOOR + 0.02, 0.2), inWall(i, x1, H - FLOOR + 0.02, 0.2), 24, 0.55);
+    }
+    // round the tops of the windows, inside
+    for (let i = 0; i < 6; i++)
+      for (const h of holesOf(i)) {
+        if (h.y <= 0) continue;
+        const x = -h.x;
+        ivyLine(inWall(i, x - h.w / 2 - 0.12, h.y + h.h - FLOOR + 0.05, 0.1), inWall(i, x + h.w / 2 * (0.2 + r() * 0.8), h.y + h.h - FLOOR + 0.12, 0.1), 40, 1.2, new THREE.Vector3(0, 0.3, 0).add(wallFrame(i).n.clone().negate()));
+      }
+    // the ivy climbing the great trunk, in two winding bands
+    for (let band = 0; band < 2; band++) {
+      const a0 = band * Math.PI + 0.6;
+      for (let k = 0; k < 260; k++) {
+        const y = FLOOR + 0.2 + Math.pow(r(), 0.8) * (H + 0.6 - FLOOR);
+        const tt = (y + 0.3) / 12.25;
+        const fi = (y + 0.3) / 1.75;
+        const cxx = Math.sin(fi * 0.9) * 0.25,
+          czz = Math.cos(fi * 1.3) * 0.2;
+        const rad = 1.05 + (0.6 - 1.05) * tt + 0.05;
+        const a = a0 + y * 0.9 + (r() - 0.5) * 0.7;
+        const nrm = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+        card(new THREE.Vector3(cxx + nrm.x * rad, y, czz + nrm.z * rad), nrm.clone().add(new THREE.Vector3(0, 0.2, 0)).normalize(), 0, green(), 0.65 + r() * 0.4);
+      }
+    }
+    // moss on the roots, ferns and little mushrooms between them
+    for (let k = 0; k < rootEnds.length; k++) {
+      const e = rootEnds[k];
+      for (let j = 0; j < 30; j++) {
+        const t = r();
+        const p = new THREE.Vector3(e.x * (0.35 + t * 0.7), FLOOR + 0.04 + (1 - t) * 0.35 + r() * 0.05, e.z * (0.35 + t * 0.7));
+        card(p, new THREE.Vector3((r() - 0.5) * 0.6, 1, (r() - 0.5) * 0.6).normalize(), 1, C(r() < 0.5 ? '#3d5a24' : '#56742e', 0.8 + r() * 0.3), 0.45 + r() * 0.3);
+      }
+      const ang = Math.atan2(e.z, e.x) + 0.35;
+      const fp = new THREE.Vector3(Math.cos(ang) * 1.6, FLOOR, Math.sin(ang) * 1.6);
+      if (k % 2 === 0) plant(fp, 0, 0.32 + r() * 0.15, 6);
+      if (k % 3 === 1) {
+        for (let m = 0; m < 3 + Math.floor(r() * 3); m++) {
+          const mp = fp.clone().add(new THREE.Vector3((r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.3));
+          const hgt = 0.04 + r() * 0.06;
+          at(G.cyl, M.matte, C('#e8dcc4'), mp.clone().setY(FLOOR + hgt / 2), new THREE.Vector3(0.018, hgt, 0.018));
+          at(G.sph, M.matte, C(r() < 0.5 ? '#9a4a2a' : '#c9a46a'), mp.clone().setY(FLOOR + hgt), new THREE.Vector3(0.07 + hgt * 0.4, 0.035, 0.07 + hgt * 0.4));
+        }
+      }
+    }
+    // ferns hanging in baskets from three of the tie beams
+    for (const k of [0, 3, 4]) {
+      const a = (k * Math.PI) / 3 + 0.0;
+      const p = new THREE.Vector3(Math.cos(a) * 2.05, H - 0.75, Math.sin(a) * 2.05);
+      at(G.pot, M.wicker, C('#ffffff'), p, new THREE.Vector3(0.32, 0.2, 0.32));
+      for (let j = 0; j < 3; j++) {
+        const ra = (j / 3) * Math.PI * 2;
+        beam(G.rod, M.matte, C('#b9a37a'), p.clone().add(new THREE.Vector3(Math.cos(ra) * 0.15, 0.08, Math.sin(ra) * 0.15)), p.clone().setY(H + 0.06), 0.008);
+      }
+      const n = 16;
+      for (let j = 0; j < n; j++) {
+        const ra = (j / n) * Math.PI * 2 + r() * 0.3;
+        frond(p.clone().setY(p.y + 0.08), new THREE.Vector3(Math.cos(ra), 0, Math.sin(ra)), 0.45 + r() * 0.35, green(), -1.0);
+      }
+    }
+    // big ferns in pots by some of the corners
+    for (const k of [0, 3]) {
+      const a = (k * Math.PI) / 3;
+      fernPot(new THREE.Vector3(Math.cos(a) * 3.85, FLOOR, Math.sin(a) * 3.85), 0.4);
     }
   }
 
@@ -932,5 +1322,5 @@ export function buildInterior(shared: Shared, lamps: Lamps, r: () => number) {
   while (lights.length < 8) lights.push({ p: new THREE.Vector3(0, -50, 0), w: 0, c: new THREE.Color(0, 0, 0) });
   void WIN;
   void WINDOWS;
-  return { group, lights: lights.slice(0, 8), crystals: crystalMeshes };
+  return { group, lights: lights.slice(0, 8), bulbMat };
 }

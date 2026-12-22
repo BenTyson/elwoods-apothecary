@@ -14,12 +14,12 @@ import { Wordmark } from './Wordmark';
 
 /** The six walls round the old tree, in the cottage's own order (wall 0 to 5, turning right). */
 const walls = [
-  { key: 'plants', name: 'Plants', line: 'Living green things, potted and hung in the window light. Coming soon.', href: null, cta: '' },
-  { key: 'clothes', name: 'Vintage', line: 'Our wardrobe, rail and trunk, lives on Depop and Vinted.', href: null, cta: '' },
-  { key: 'tea', name: 'Teas', line: 'Small-batch blends, kept in tins by the hearth and steeped slowly.', href: '/tea', cta: 'Browse our teas' },
-  { key: 'roots', name: 'Herbarium', line: 'Pressed specimens and the Wood Wide Web: every plant, every root.', href: '/roots', cta: 'Walk the Wood Wide Web' },
-  { key: 'apothecary', name: 'Apothecary', line: 'A hundred little drawers of remedies, tinctures and the old ways.', href: '/browse', cta: 'Open the apothecary' },
-  { key: 'crystals', name: 'Crystals', line: 'Stones older than stories, in cabinets that catch the candlelight.', href: '/crystals', cta: 'See the crystals' },
+  { key: 'plants', name: 'Plants', short: 'Plants', line: 'Living green things, potted and hung in the window light. Coming soon.', href: null, cta: '' },
+  { key: 'clothes', name: 'Vintage & Upcycled Clothes', short: 'Vintage', line: 'Our vintage and upcycled pieces, mended and made new, live on Depop and Vinted.', href: null, cta: '' },
+  { key: 'tea', name: 'Teas', short: 'Teas', line: 'Small-batch blends, kept in tins by the hearth and steeped slowly.', href: '/tea', cta: 'Browse our teas' },
+  { key: 'roots', name: 'Herbarium', short: 'Herbarium', line: 'Old botanical plates, well-thumbed books, and the Wood Wide Web: every plant, every root.', href: '/roots', cta: 'Walk the Wood Wide Web' },
+  { key: 'apothecary', name: 'Apothecary', short: 'Apothecary', line: 'A hundred little drawers of remedies, tinctures and the old ways.', href: '/browse', cta: 'Open the apothecary' },
+  { key: 'crystals', name: 'Crystals', short: 'Crystals', line: 'Raw stones, towers and spheres older than stories, catching the candlelight.', href: '/crystals', cta: 'See the crystals' },
 ] as const;
 
 export function CottageDoor({
@@ -187,11 +187,11 @@ export function CottageDoor({
           <>
             <button type="button" className="turn-btn left-2 md:left-6" aria-label={`Turn to ${walls[(view + 5) % 6].name}`} onClick={() => step(-1)} tabIndex={inside ? 0 : -1}>
               <span aria-hidden>&lsaquo;</span>
-              <small>{walls[(view + 5) % 6].name}</small>
+              <small>{walls[(view + 5) % 6].short}</small>
             </button>
             <button type="button" className="turn-btn right-2 md:right-6" aria-label={`Turn to ${walls[(view + 1) % 6].name}`} onClick={() => step(1)} tabIndex={inside ? 0 : -1}>
               <span aria-hidden>&rsaquo;</span>
-              <small>{walls[(view + 1) % 6].name}</small>
+              <small>{walls[(view + 1) % 6].short}</small>
             </button>
             <div key={`p${view}`} className="inside-fade d2 absolute inset-x-3 bottom-4 mx-auto flex max-w-3xl flex-col items-center gap-2 md:bottom-7">
               <div className="wall-card w-full">
@@ -237,7 +237,7 @@ export function CottageDoor({
             <div className="flex max-w-3xl flex-wrap justify-center gap-2">
               {walls.map((w, i) => (
                 <button key={w.key} type="button" className="wall-chip" onClick={() => turn(i)} tabIndex={inside ? 0 : -1}>
-                  {w.name}
+                  {w.short}
                 </button>
               ))}
             </div>

@@ -29,7 +29,7 @@ const vert = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
 
-/** The inside face of the walls: an oak wainscot, lime plaster above, an oak plate at the top. */
+/** The inside face of the walls: old upright barn boards, limewash worn off them, plank wainscot below. */
 export function liningMaterial(shared: Shared, lamps: Lamps, top: number, wainscot = 1) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, ...lamps, uTop: { value: top }, uWains: { value: wainscot } },
@@ -43,16 +43,31 @@ export function liningMaterial(shared: Shared, lamps: Lamps, top: number, wainsc
         vec3 N = normalize(vN);
         float u = vLocal.x, v = vLocal.y - ${FLOOR.toFixed(3)};
         float n1 = sn01(vec2(u, v) * 1.7), n2 = sn01(vec2(u, v) * 7.0 + 3.0);
-        // lime plaster, warm and uneven, stained with age and smoke toward the top
-        float n3 = sn01(vec2(u, v) * 0.9 + 7.0);
-        vec3 base = vec3(0.8, 0.71, 0.55) * (0.9 + 0.1 * n1) + vec3(0.03) * (n2 - 0.5);
-        base -= vec3(0.07, 0.065, 0.05) * smoothstep(0.5, 0.95, n3);
-        base *= 1.0 - 0.25 * smoothstep(uTop - 1.4, uTop, vLocal.y) * n1;
+        // old barn boards, upright, weathered and a little limewashed
+        float bw = 0.205;
+        float bi = floor((u + 10.0) / bw);
+        float bh = hash21(vec2(bi, 7.0));
+        float bf = fract((u + 10.0) / bw);
+        float grain = sn01(vec2(u * 70.0 + bi * 13.0, v * 1.4)) * 0.55 + sn01(vec2(u * 190.0 + bi * 5.0, v * 5.0)) * 0.45;
+        vec3 wood = mix(vec3(0.36, 0.25, 0.16), vec3(0.47, 0.36, 0.25), bh);
+        wood = mix(wood, vec3(0.42, 0.38, 0.33), step(0.72, bh) * 0.6);
+        wood *= 0.68 + 0.5 * grain;
+        // knots, nail heads where the boards meet the rails behind, and the dark gaps between boards
+        vec2 kq = vec2((bf - 0.3 - 0.4 * hash21(vec2(bi, 3.0))) * bw, v - (0.6 + 1.9 * hash21(vec2(bi, 4.0))));
+        float knot = smoothstep(0.035, 0.012, length(kq * vec2(1.0, 0.45))) * step(0.45, hash21(vec2(bi, 5.0)));
+        wood = mix(wood, vec3(0.16, 0.1, 0.06), knot * 0.85);
+        float nails = smoothstep(0.012, 0.006, length(vec2((bf - 0.5) * bw, mod(v - 0.35, 1.3) - 0.0)));
+        wood = mix(wood, vec3(0.1, 0.09, 0.08), nails * 0.8);
+        wood *= 0.35 + 0.65 * smoothstep(0.0, 0.05, bf) * smoothstep(1.0, 0.96, bf);
+        // old limewash, mostly worn away
+        float lime = smoothstep(0.55, 0.85, sn01(vec2(u * 0.8, v * 1.1) + 11.0)) * (0.45 + 0.55 * grain);
+        vec3 base = mix(wood, vec3(0.74, 0.68, 0.57) * (0.85 + 0.15 * n2), lime * 0.55);
+        base *= 1.0 - 0.3 * smoothstep(uTop - 1.4, uTop, vLocal.y) * n1;
         // the wainscot: upright oak boards to a capping rail
         float wy = 0.98;
-        float board = fract((u + 10.0) / 0.19);
-        float g = sn01(vec2(u * 40.0, v * 2.5)) * 0.5 + sn01(vec2(u * 6.0, v * 30.0)) * 0.5;
-        vec3 oak = vec3(0.3, 0.2, 0.12) * (0.72 + 0.4 * g) * (0.6 + 0.4 * smoothstep(0.0, 0.07, board));
+        float board = fract(v / 0.163);
+        float g = sn01(vec2(u * 2.5, v * 40.0)) * 0.5 + sn01(vec2(u * 30.0, v * 6.0)) * 0.5;
+        vec3 oak = vec3(0.26, 0.17, 0.1) * (0.72 + 0.4 * g) * (0.8 + 0.4 * hash21(vec2(floor(v / 0.163), 2.0))) * (0.45 + 0.55 * smoothstep(0.0, 0.08, board));
         float wains = step(v, wy) * uWains;
         base = mix(base, oak, wains);
         base = mix(base, vec3(0.24, 0.16, 0.1) * (0.8 + 0.3 * g), step(abs(v - wy - 0.03), 0.04) * uWains);
@@ -88,7 +103,7 @@ export function ceilingMaterial(shared: Shared, lamps: Lamps) {
         float plank = floor(vA / 0.17);
         float f = fract(vA / 0.17);
         float g = sn01(vec2(plank * 3.7, vS * 4.0)) * 0.5 + sn01(vec2(vA * 30.0, vS * 1.5)) * 0.5;
-        vec3 base = vec3(0.4, 0.28, 0.17) * (0.7 + 0.4 * g) * (0.85 + 0.3 * hash21(vec2(plank, 2.0)));
+        vec3 base = vec3(0.34, 0.24, 0.15) * (0.7 + 0.4 * g) * (0.8 + 0.4 * hash21(vec2(plank, 2.0)));
         base *= 0.55 + 0.45 * smoothstep(0.0, 0.08, f);
         base = mix(base, vec3(0.13, 0.1, 0.08), smoothstep(0.6, 3.0, vS) * 0.55);
         vec3 col = base * lampLight(vWorld, N);
@@ -100,12 +115,13 @@ export function ceilingMaterial(shared: Shared, lamps: Lamps) {
 /**
  * The furnishings, instanced, each tinted by its instance colour. The kinds:
  * 0 wood, 1 coloured glass, 2 metal, 3 matte (cloth, paper, clay, leather), 4 drawer fronts,
- * 5 pressed specimens in frames, 6 tea tins, 7 flame, 8 braided rug, 9 open pages.
+ * 5 pressed specimens in frames, 6 tea tins, 7 flame, 8 braided rug, 9 open pages,
+ * 10 rubble stone, 11 barrel, 12 old books, 13 an old map, 14 wicker.
  */
-export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts: { side?: THREE.Side } = {}) {
+export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts: { side?: THREE.Side; plain?: boolean } = {}) {
   return new THREE.ShaderMaterial({
     side: opts.side ?? THREE.FrontSide,
-    defines: { KIND: kind },
+    defines: opts.plain ? { KIND: kind, PLAIN: 1 } : { KIND: kind },
     uniforms: { ...shared, ...lamps },
     vertexShader: vert,
     fragmentShader: /* glsl */ `
@@ -131,6 +147,29 @@ export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts
           base = vC * (0.3 + 0.25 * fill);
           emit = vC * (0.2 + 0.25 * fill) * (0.8 + uMagic * 0.4) + vec3(1.0, 0.86, 0.62) * fres * 0.3;
           spec = 1.0;
+          // an old paper label on the front of most, written in faded ink; a cork in some
+          float front = abs(u.x - 0.5) * 2.0;
+          #ifdef PLAIN
+          float lab = 0.0;
+          #else
+          float lab = step(0.62, front) * step(0.2, u.y) * step(u.y, 0.44) * step(0.25, vSeed);
+          #endif
+          vec2 lq = vec2((1.0 - front) / 0.38, (u.y - 0.2) / 0.24);
+          vec3 paper = mix(vec3(0.86, 0.79, 0.62), vec3(0.74, 0.62, 0.42), fract(vSeed * 13.0)) * (0.85 + 0.15 * sn01(u * 40.0 + vSeed));
+          float border = step(min(min(lq.x, 1.0 - lq.x), min(lq.y, 1.0 - lq.y)), 0.07);
+          float ink = step(abs(lq.y - 0.55), 0.09) * step(0.15, lq.x) * step(lq.x, 0.85) * step(0.4, sn01(vec2(lq.x * 22.0 + vSeed * 40.0, 2.0)));
+          ink += step(abs(lq.y - 0.3), 0.05) * step(0.25, lq.x) * step(lq.x, 0.75) * 0.6;
+          vec3 lc = mix(paper, vec3(0.22, 0.12, 0.06), clamp(ink + border * 0.7, 0.0, 1.0) * 0.8);
+          base = mix(base, lc, lab);
+          emit *= 1.0 - lab;
+          #ifdef PLAIN
+          float cork = 0.0;
+          #else
+          float cork = step(0.93, u.y) * step(0.5, fract(vSeed * 7.0));
+          #endif
+          base = mix(base, vec3(0.45, 0.3, 0.17) * (0.8 + 0.3 * sn01(u * 60.0)), cork);
+          emit *= 1.0 - cork;
+          spec *= 1.0 - max(lab, cork) * 0.8;
         #elif KIND == 2
           float fres = pow(1.0 - abs(dot(N, V)), 3.0);
           base = vC * (0.65 + 0.35 * sn01(vWorld.xy * 25.0 + vWorld.z * 7.0));
@@ -227,21 +266,86 @@ export function furnishMaterial(shared: Shared, lamps: Lamps, kind: number, opts
           base = mix(paper, vec3(0.22, 0.14, 0.08), max(line * 0.75, sketch * 0.55 * step(0.5, vSeed)));
           if (abs(vLN.z) < 0.5) base = vec3(0.8, 0.74, 0.6);
         #elif KIND == 10
-          // rubble stone laid in courses, the mortar sooted
+          // old fieldstone: rounded irregular stones set deep in dark lime mortar, sooted up high
           vec2 pa = vec2(vWorld.z, vWorld.y), pb = vec2(vWorld.x, vWorld.y), pc = vWorld.xz;
           vec3 an = abs(N);
-          vec2 p = an.y > 0.6 ? pc : (an.x > an.z ? pa : pb);
-          float row = floor(p.y / 0.17);
-          float px = p.x + hash21(vec2(row, 3.0)) * 1.7;
-          float w = 0.26 + 0.12 * hash21(vec2(row, 9.0));
-          float cell = floor(px / w);
-          vec2 f = vec2(fract(px / w), fract(p.y / 0.17));
-          float edge = min(min(f.x, 1.0 - f.x) * w, min(f.y, 1.0 - f.y) * 0.17);
-          float h = hash21(vec2(cell, row));
-          vec3 st = mix(vec3(0.42, 0.38, 0.33), vec3(0.58, 0.52, 0.44), h) * (0.8 + 0.3 * sn01(p * 9.0 + h * 7.0));
-          st = mix(st, vec3(0.36, 0.3, 0.24), step(0.8, h) * 0.6);
-          base = mix(vec3(0.16, 0.13, 0.1), st, smoothstep(0.006, 0.022, edge));
-          base *= 1.0 - 0.35 * smoothstep(0.9, 2.6, vLocal.y * 0.0 + vWorld.y) * sn01(p * 2.0);
+          vec2 p = (an.y > 0.6 ? pc : (an.x > an.z ? pa : pb)) * vec2(7.5, 10.0);
+          vec2 ip = floor(p), fp = fract(p);
+          float f1 = 9.0, f2 = 9.0; vec2 id = vec2(0.0);
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = vec2(hash21(ip + g), hash21(ip + g + 17.3)) * 0.8 + 0.1;
+            float d = length(g + o - fp);
+            if (d < f1) { f2 = f1; f1 = d; id = ip + g; } else if (d < f2) f2 = d;
+          }
+          float edge = f2 - f1;
+          float h = hash21(id * 1.31);
+          vec3 st = mix(vec3(0.46, 0.43, 0.38), vec3(0.62, 0.55, 0.45), h);
+          st = mix(st, vec3(0.5, 0.36, 0.26), step(0.78, h) * 0.7);
+          st = mix(st, vec3(0.34, 0.34, 0.33), step(h, 0.15) * 0.7);
+          st *= 0.78 + 0.32 * sn01(p * 3.1 + h * 11.0) + 0.12 * sn01(p * 13.0);
+          // rounded: darker toward the joints, a little lichen on some
+          st *= 0.62 + 0.38 * smoothstep(0.02, 0.3, edge);
+          st = mix(st, vec3(0.42, 0.45, 0.3), step(0.6, sn01(p * 1.7 + 3.0)) * step(0.55, h) * 0.35);
+          base = mix(vec3(0.24, 0.2, 0.16) * (0.8 + 0.3 * sn01(p * 20.0)), st, smoothstep(0.025, 0.07, edge));
+          base *= 1.0 - 0.4 * smoothstep(0.0, 0.5, vLocal.y) * (0.5 + 0.5 * sn01(p * 0.6));
+        #elif KIND == 11
+          // a barrel: oak staves bound with iron hoops
+          float stave = fract(u.x * 22.0);
+          float sh = hash21(vec2(floor(u.x * 22.0), 1.0));
+          base = vec3(0.38, 0.25, 0.14) * (0.75 + 0.35 * sh) * (0.7 + 0.4 * sn01(vec2(u.x * 300.0, u.y * 4.0)));
+          base *= 0.5 + 0.5 * smoothstep(0.0, 0.08, stave) * smoothstep(1.0, 0.92, stave);
+          float hoop = 0.0;
+          for (int k = 0; k < 4; k++) { float hy = k == 0 ? 0.12 : k == 1 ? 0.3 : k == 2 ? 0.7 : 0.88; hoop = max(hoop, step(abs(u.y - hy), 0.035)); }
+          base = mix(base, vec3(0.12, 0.1, 0.09) * (0.8 + 0.4 * sn01(u * 80.0)), hoop);
+          spec = hoop * 0.6;
+          if (abs(vLN.y) > 0.5) base = vec3(0.32, 0.22, 0.13) * (0.7 + 0.4 * sn01(vLocal.xz * 30.0));
+        #elif KIND == 12
+          // an old book: a leather spine with gilt bands and a title, cloth or leather boards, the page edges
+          vec3 lp = vLocal;
+          if (vLN.z > 0.5) {
+            float y = lp.y;
+            float band = step(abs(abs(y) - 0.36), 0.025) + step(abs(abs(y) - 0.42), 0.012);
+            float title = step(abs(y - 0.12), 0.1) * step(abs(lp.x), 0.3);
+            float letters = title * step(0.45, sn01(vec2(lp.x * 9.0 + vSeed * 30.0, y * 14.0)));
+            base = vC * (0.75 + 0.3 * sn01(vec2(lp.x, y) * 30.0 + vSeed * 7.0));
+            base = mix(base, vC * 0.45, title * step(0.5, vSeed));
+            base = mix(base, vec3(0.78, 0.6, 0.3), clamp(band + letters * 0.8, 0.0, 1.0));
+            spec = 0.35 + clamp(band, 0.0, 1.0) * 0.8;
+          } else if (vLN.z < -0.5 || abs(vLN.y) > 0.5) {
+            base = vec3(0.82, 0.75, 0.6) * (0.75 + 0.25 * step(0.5, fract((abs(vLN.y) > 0.5 ? lp.z : lp.y) * 60.0)));
+          } else {
+            base = vC * (0.6 + 0.3 * sn01(vec2(lp.z, lp.y) * 20.0 + vSeed * 5.0));
+          }
+        #elif KIND == 13
+          // an old map: parchment, coastlines, hatched seas, a compass rose and a border
+          vec2 q = u;
+          float land = fbm(q * vec2(2.6, 1.9) + vSeed * 10.0) + 0.32 * (0.42 - length((q - vec2(0.42, 0.5)) * vec2(1.0, 1.3)));
+          float coast = smoothstep(0.014, 0.004, abs(land - 0.5));
+          vec3 parch = vec3(0.82, 0.71, 0.5) * (0.82 + 0.18 * sn01(q * 30.0)) * (1.0 - 0.35 * smoothstep(0.3, 0.75, length(q - 0.5)));
+          vec3 m = mix(parch, parch * vec3(0.9, 0.95, 0.85), step(0.5, land));
+          // ripple lines off the coast, little trees inland, a dotted path
+          float off = 0.5 - land;
+          m = mix(m, vec3(0.35, 0.25, 0.14), step(0.0, off) * step(off, 0.09) * step(0.8, fract(off * 44.0)) * 0.55);
+          vec2 tc = fract(q * vec2(26.0, 20.0)) - 0.5;
+          float tree = step(0.58, land) * step(abs(tc.x), 0.32 - (tc.y + 0.5) * 0.3) * step(abs(tc.y), 0.35) * step(0.45, hash21(floor(q * vec2(26.0, 20.0))));
+          m = mix(m, vec3(0.25, 0.28, 0.14), tree * 0.75);
+          float path = smoothstep(0.006, 0.0, abs(q.y - 0.5 - 0.12 * sin(q.x * 9.0))) * step(0.5, fract(q.x * 40.0)) * step(0.52, land);
+          m = mix(m, vec3(0.5, 0.15, 0.1), path);
+          m = mix(m, vec3(0.3, 0.2, 0.1), coast * 0.8);
+          vec2 cr = q - vec2(0.78, 0.26);
+          float ang = atan(cr.y, cr.x);
+          float rose = smoothstep(0.004, 0.0, abs(length(cr) - 0.07)) + step(length(cr), 0.08) * smoothstep(0.02, 0.0, abs(sin(ang * 4.0)) * length(cr));
+          m = mix(m, vec3(0.45, 0.18, 0.12), clamp(rose, 0.0, 1.0) * 0.8);
+          float bd = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y));
+          m = mix(m, vec3(0.3, 0.2, 0.1), step(abs(bd - 0.035), 0.005) * 0.8);
+          base = m;
+        #elif KIND == 14
+          // a wicker basket, woven over and under
+          float wx = u.x * 60.0, wy = u.y * 14.0;
+          float over = step(0.5, fract(floor(wx) * 0.5 + floor(wy) * 0.5));
+          float weave = mix(sin(fract(wx) * 3.14159), sin(fract(wy) * 3.14159), over);
+          base = vec3(0.62, 0.46, 0.27) * (0.5 + 0.55 * weave) * (0.85 + 0.2 * sn01(u * 50.0));
         #endif
         vec3 col = base * lampLight(vWorld, N);
         if (spec > 0.0) {
@@ -384,14 +488,22 @@ export function boardAtlas(names: string[]) {
       g.fillStyle = '#e2bf6a';
       g.shadowColor = 'rgba(0,0,0,0.6)';
       g.shadowBlur = 6;
-      g.font = `italic 600 ${name.length > 12 ? 92 : 118}px ${fam}, Georgia, serif`;
+      const lines = name.split('\n');
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(name, 512, y0 + 118);
+      if (lines.length > 1) {
+        g.font = `italic 600 78px ${fam}, Georgia, serif`;
+        g.fillText(lines[0], 512, y0 + 82, 820);
+        g.font = `italic 600 64px ${fam}, Georgia, serif`;
+        g.fillText(lines[1], 512, y0 + 152, 820);
+      } else {
+        g.font = `italic 600 ${name.length > 12 ? 92 : 118}px ${fam}, Georgia, serif`;
+        g.fillText(name, 512, y0 + 118);
+      }
       g.shadowBlur = 0;
       // little leaves either side
       for (const s of [-1, 1]) {
-        const x = 512 + s * (name.length > 12 ? 410 : 360);
+        const x = 512 + s * (lines.length > 1 ? 440 : name.length > 12 ? 410 : 360);
         g.beginPath();
         g.ellipse(x, y0 + 112, 22, 9, s * 0.5, 0, Math.PI * 2);
         g.fill();
@@ -424,6 +536,75 @@ export function boardMaterial(shared: Shared, lamps: Lamps, tex: THREE.Texture) 
         float gold = smoothstep(0.35, 0.6, t.r - t.b);
         vec3 col = t * lampLight(vWorld, N) * 1.2 + vec3(1.0, 0.8, 0.45) * gold * 0.25;
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+      }`,
+  });
+}
+
+/** The botanical plates on the herbarium wall: each instance shows one plate of the atlas
+ *  (its index in the instance colour's red, out of 16), in a dark, gilt-edged frame. */
+export function plateMaterial(shared: Shared, lamps: Lamps, tex: THREE.Texture) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...shared, ...lamps, uMap: { value: tex } },
+    vertexShader: vert,
+    fragmentShader: /* glsl */ `
+      ${common}
+      ${lightGLSL}
+      uniform sampler2D uMap;
+      varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal; varying vec3 vLN; varying vec2 vUv; varying vec3 vC; varying float vSeed;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(cameraPosition - vWorld);
+        vec2 u = vUv;
+        float edge = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
+        float idx = floor(vC.r * 16.0 + 0.5);
+        vec2 cell = vec2(mod(idx, 4.0), floor(idx / 4.0));
+        vec2 inner = (u - 0.075) / 0.85;
+        vec3 plate = texture2D(uMap, (cell + clamp(inner, 0.0, 1.0)) / 4.0).rgb;
+        plate *= 1.0 - 0.25 * smoothstep(0.12, 0.075, edge);
+        float g = sn01(vec2(u.x * 30.0 + u.y * 4.0, u.y * 30.0 + vSeed * 9.0));
+        vec3 frame = vec3(0.17, 0.11, 0.07) * (0.7 + 0.5 * g);
+        float gilt = step(abs(edge - 0.062), 0.008) + step(edge, 0.012);
+        frame = mix(frame, vec3(0.62, 0.45, 0.2) * (0.7 + 0.4 * g), clamp(gilt, 0.0, 1.0));
+        vec3 base = mix(frame, plate, step(0.075, edge));
+        if (abs(vLN.z) < 0.5) base = frame;
+        vec3 col = base * lampLight(vWorld, N);
+        // a little glass over the plate, catching the room's lights
+        vec3 R = reflect(-V, N);
+        for (int i = 0; i < 8; i++) {
+          vec3 L = uIL[i].xyz - vWorld;
+          float d2 = dot(L, L);
+          col += uILc[i] * pow(max(dot(R, L * inversesqrt(d2 + 1e-4)), 0.0), 60.0) * 0.5 * uIL[i].w / (1.0 + d2 * 0.35);
+        }
+        gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+      }`,
+  });
+}
+
+/** Old filament bulbs strung across the ceiling: a warm core and a soft halo, steady but for a
+ *  slow breath. Points, sized by distance (uPx is set each frame from the screen and the view). */
+export function bulbMaterial(shared: Shared) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { ...shared, uPx: { value: 900 } },
+    vertexShader: /* glsl */ `
+      ${common}
+      uniform float uPx;
+      attribute float aSeed;
+      varying float vA;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        vA = 0.85 + 0.15 * sin(uTime * (0.6 + aSeed) + aSeed * 30.0);
+        gl_PointSize = uPx * 0.16 / -mv.z;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vA;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float a = exp(-d * d * 3.5) * 0.55 + exp(-d * d * 60.0) * 1.4;
+        gl_FragColor = vec4(vec3(1.0, 0.72, 0.38) * a * vA, 1.0);
       }`,
   });
 }

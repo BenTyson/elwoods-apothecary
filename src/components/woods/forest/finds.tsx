@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import { CARVING_TREE, FIND_SPOTS, type Shared } from './layout';
 import { getBlend } from '@/data/shop/blends';
-import { getCrystal, type Crystal } from '@/data/shop/crystals';
+import { getCrystal } from '@/data/shop/crystals';
+import { MIN, StoneBatch, addCluster, addGeode, mineralMaterial, stoneColor, stoneKit } from './stones';
 import { hiddenDetail } from '@/data/shop/trail';
 
 export interface FindAnchor {
@@ -316,109 +317,8 @@ function TeaFind({ shared, slug, x, z, face }: { shared: Shared; slug: string; x
 }
 
 /* ------------------------------------------------------------------------ */
-/* A crystal cluster growing out of a mossy rock, glowing as night falls     */
+/* Glow under the finds as night falls                                         */
 /* ------------------------------------------------------------------------ */
-
-export function clusterGeometry(seed: number) {
-  let s = seed * 9301 + 49297;
-  const r = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-  const geos: THREE.BufferGeometry[] = [];
-  const count = 9;
-  for (let i = 0; i < count; i++) {
-    const big = i === 0;
-    const len = big ? 0.7 : 0.22 + r() * 0.38;
-    const rad = big ? 0.085 : 0.035 + r() * 0.045;
-    const body = new THREE.CylinderGeometry(rad, rad * 1.08, len, 6, 1, true);
-    body.translate(0, len / 2, 0);
-    const tip = new THREE.ConeGeometry(rad, rad * 2.2, 6, 1, true);
-    tip.translate(0, len + rad * 1.1, 0);
-    const g = mergeSimple([body, tip], len + rad * 2.2);
-    const ang = big ? 0 : (i / (count - 1)) * Math.PI * 2 + r() * 0.5;
-    const tilt = big ? 0.08 : 0.35 + r() * 0.45;
-    g.rotateZ(tilt);
-    g.rotateY(ang);
-    const off = big ? 0 : 0.06 + r() * 0.08;
-    g.translate(Math.cos(ang) * off, 0, -Math.sin(ang) * off);
-    geos.push(g);
-  }
-  return mergeSimple(geos);
-}
-
-/** Merge non-indexed copies (for flat crystal facets), carrying aH: 0 at the base, 1 at the tip. */
-function mergeSimple(geos: THREE.BufferGeometry[], height?: number) {
-  const pos: number[] = [];
-  const hs: number[] = [];
-  for (const g0 of geos) {
-    const g = g0.index ? g0.toNonIndexed() : g0;
-    const p = g.attributes.position as THREE.BufferAttribute;
-    const h = g.attributes.aH as THREE.BufferAttribute | undefined;
-    for (let i = 0; i < p.count; i++) {
-      pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      hs.push(h ? h.getX(i) : height ? p.getY(i) / height : 0);
-    }
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('aH', new THREE.Float32BufferAttribute(hs, 1));
-  out.computeVertexNormals();
-  return out;
-}
-
-export function crystalMaterial(shared: Shared, c: Crystal | undefined) {
-  const [a, b] = c?.colors ?? ['#a050d0', '#f0a6ff'];
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      ...shared,
-      uA: { value: new THREE.Color(a) },
-      uB: { value: new THREE.Color(b) },
-      uIri: { value: c?.sheen === 'iridescent' ? 1 : 0 },
-      uClear: { value: c?.opacity === 'opaque' ? 0 : 1 },
-      uBoost: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      attribute float aH;
-      varying vec3 vWorld; varying vec3 vN; varying float vH;
-      void main() {
-        vH = aH;
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vWorld = w.xyz;
-        vN = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }`,
-    fragmentShader: /* glsl */ `
-      ${common}
-      uniform vec3 uA; uniform vec3 uB; uniform float uIri; uniform float uClear; uniform float uBoost;
-      varying vec3 vWorld; varying vec3 vN; varying float vH;
-      void main() {
-        vec3 N = normalize(vN);
-        vec3 V = normalize(cameraPosition - vWorld);
-        float nv = abs(dot(N, V));
-        float fres = pow(1.0 - nv, 2.0);
-        // milky at the root, clearer and brighter toward the tip
-        vec3 body = mix(uA * 0.5, uA, smoothstep(0.0, 0.8, vH));
-        body = mix(body, uB, smoothstep(0.75, 1.0, vH) * 0.5 * uClear);
-        float lam = max(dot(N, uSunDir), 0.0);
-        vec3 col = body * (uAmbient * 1.2 + 0.3) + body * uSunColor * lam * 0.4;
-        // light seems to come from inside: the far faces glow through
-        col += uB * (1.0 - nv) * 0.35 * uClear * (uAmbient.g + 0.3);
-        col += uB * fres * 0.5;
-        // labradorite flash: colour that shifts with the angle you see it from
-        if (uIri > 0.5) {
-          float h = fract(dot(N, vec3(0.6, 0.9, 0.3)) * 1.4 + nv * 0.8);
-          vec3 flash = 0.5 + 0.5 * cos(6.2832 * (h + vec3(0.0, 0.33, 0.67)));
-          col += flash * smoothstep(0.35, 0.85, nv) * 0.45 * (uAmbient.g + 0.35);
-        }
-        // facet glints
-        vec3 R = reflect(-V, N);
-        col += uSunColor * pow(max(dot(R, uSunDir), 0.0), 40.0) * 1.2;
-        col += vec3(0.95) * pow(max(dot(R, normalize(vec3(-0.3, 0.9, 0.4))), 0.0), 60.0) * 0.5;
-        // as the night comes on the crystals glow, breathing slowly
-        float breathe = 0.8 + 0.2 * sin(uTime * 0.9 + vWorld.x * 3.0);
-        col += uB * (0.06 + uMagic * 1.2 * breathe + uBoost * 0.7) * (0.3 + 0.7 * vH);
-        gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
-      }`,
-  });
-}
 
 export function glowMaterial(shared: Shared, color: string) {
   return new THREE.ShaderMaterial({
@@ -441,26 +341,55 @@ export function glowMaterial(shared: Shared, color: string) {
   });
 }
 
+/** Which stone a find shows, by its slug (the colour comes from the stone, not the catalogue). */
+function mineralFor(slug: string) {
+  if (slug.includes('labradorite')) return MIN.labradorite;
+  if (slug.includes('rose')) return MIN.roseQuartz;
+  if (slug.includes('citrine')) return MIN.citrine;
+  if (slug.includes('quartz') || slug.includes('clear')) return MIN.clearQuartz;
+  if (slug.includes('smoky')) return MIN.smoky;
+  return MIN.amethyst;
+}
+
 function CrystalFind({ shared, slug, x, z, face }: { shared: Shared; slug: string; x: number; z: number; face: number }) {
   const crystal = getCrystal(slug);
-  const parts = useMemo(
-    () => ({
+  const parts = useMemo(() => {
+    let s0 = Math.abs(Math.round(z * 13)) * 9301 + 49297;
+    const r = () => ((s0 = (s0 * 9301 + 49297) % 233280) / 233280);
+    const K = stoneKit();
+    const mat = mineralMaterial(shared, null, 1);
+    const B = new StoneBatch();
+    const add = (geo: THREE.BufferGeometry, m: THREE.Matrix4, c: THREE.Color) => B.add(geo, mat, m, c);
+    const M4 = (px: number, py: number, pz: number, ry = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s));
+    const mineral = mineralFor(slug);
+    if (mineral === MIN.amethyst || mineral === MIN.clearQuartz || mineral === MIN.smoky || mineral === MIN.citrine) {
+      // a big cluster of points on the stone, a geode split open beside it, a loose point or two
+      addCluster(K, add, M4(0, 0.27, 0), 1.15, mineral, r);
+      addCluster(K, add, M4(0.36, 0.04, 0.26, 1.7), 0.5, mineral, r);
+      addGeode(K, add, M4(-0.3, 0.16, 0.36, -0.3), 0.42, r);
+      add(K.point, new THREE.Matrix4().compose(new THREE.Vector3(0.12, 0.02, 0.36), new THREE.Quaternion().setFromEuler(new THREE.Euler(1.35, 0.4, 0)), new THREE.Vector3(0.07, 0.2, 0.07)), stoneColor(mineral, 0.85, r()));
+    } else {
+      // a raw chunk with its flash, a polished palm stone and a sphere leaning on it
+      add(K.rocks[2], M4(0, 0.18, 0, 0.6).multiply(new THREE.Matrix4().makeScale(0.62, 0.52, 0.5)), stoneColor(mineral, 0.35, r()));
+      add(K.rocks[4], M4(0.3, 0.05, 0.2, 2).multiply(new THREE.Matrix4().makeScale(0.26, 0.2, 0.22)), stoneColor(mineral, 0.3, r()));
+      add(K.ball, M4(-0.3, 0.18, 0.2, 0, 0.24), stoneColor(mineral, 1, r()));
+      add(K.pebbles[0], M4(0.1, 0.06, 0.38, 0.8).multiply(new THREE.Matrix4().makeScale(0.2, 0.08, 0.14)), stoneColor(mineral, 1, r()));
+    }
+    return {
       stoneGeo: stoneGeometry(z * 1.7),
       stoneMat: stoneMaterial(shared),
-      cluster: clusterGeometry(Math.abs(Math.round(z * 13))),
-      crystalMat: crystalMaterial(shared, crystal),
+      meshes: B.meshes(),
       glowGeo: new THREE.PlaneGeometry(2.6, 2.6),
       glowMat: glowMaterial(shared, crystal?.colors[1] ?? '#f0a6ff'),
-    }),
-    [shared, crystal, z]
-  );
+    };
+  }, [shared, crystal, z, slug]);
   return (
     <group position={[x, 0, z]} rotation={[0, face, 0]} scale={1.3}>
       <mesh geometry={parts.glowGeo} material={parts.glowMat} rotation-x={-Math.PI / 2} position={[0, 0.03, 0]} />
       <mesh geometry={parts.stoneGeo} material={parts.stoneMat} scale={[0.5, 0.32, 0.44]} />
-      <mesh geometry={parts.cluster} material={parts.crystalMat} position={[0, 0.12, 0]} scale={1.05} />
-      <mesh geometry={parts.cluster} material={parts.crystalMat} position={[0.26, 0.04, 0.16]} rotation={[0, 1.7, 0.2]} scale={0.45} />
-      <mesh geometry={parts.cluster} material={parts.crystalMat} position={[-0.24, 0.02, 0.12]} rotation={[0, 3.4, -0.25]} scale={0.35} />
+      {parts.meshes.map((m, i) => (
+        <primitive key={i} object={m} />
+      ))}
     </group>
   );
 }

@@ -526,7 +526,9 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     const open = THREE.MathUtils.smoothstep(k, 0.32, 0.62);
     if (door.current) door.current.rotation.y = open * 1.75;
     built.spill.uniforms.uBoost.value = 0.25 + open * 1.4;
-    (built.bulbPts.material as THREE.ShaderMaterial).uniforms.uPx.value = size.height * gl.getPixelRatio() / Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * 0.5;
+    const px = size.height * gl.getPixelRatio() / Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * 0.5;
+    (built.bulbPts.material as THREE.ShaderMaterial).uniforms.uPx.value = px;
+    built.room.bulbMat.uniforms.uPx.value = px;
     // smoke plumes turn to face you
     for (const sm of built.smokes) {
       sm.getWorldPosition(tmp);
