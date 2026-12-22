@@ -4,7 +4,7 @@
 // the path, with a small lantern so it can be read at night.
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
-import { COTTAGE, END_Z, SIGN_SPOT, type Shared } from './layout';
+import { END_Z, SIGN_SPOT, SIGN_SPOT_PHONE, type Shared } from './layout';
 import { WORDMARK_PATH } from '../Wordmark';
 import { lightGLSL } from './cottage-materials';
 import { rng } from './textures';
@@ -14,14 +14,13 @@ const PLANK = { w: 1.7, h: 0.66, d: 0.09 };
 
 /** Where the sign stands: off to the left of the stepping stones as you look up at the door. */
 export const SIGN = (() => {
-  const door = new THREE.Vector3(COTTAGE.door.x, 0, COTTAGE.door.z);
   const end = new THREE.Vector3(PATH_JS(END_Z), 0, END_Z);
-  const back = end.clone().sub(door).normalize();
-  const f = back.clone().negate(); // looking up the path at the door
-  const left = new THREE.Vector3(f.z, 0, -f.x);
-  const pos = door.clone().addScaledVector(back, SIGN_SPOT.back).addScaledVector(left, SIGN_SPOT.left);
-  const to = end.clone().sub(pos);
-  return { pos, yaw: Math.atan2(to.x, to.z) - 0.15 };
+  const at = (spot: { x: number; z: number }, turn: number) => {
+    const pos = new THREE.Vector3(spot.x, 0, spot.z);
+    const to = end.clone().sub(pos);
+    return { pos, yaw: Math.atan2(to.x, to.z) + turn };
+  };
+  return { ...at(SIGN_SPOT, -0.15), phone: { ...at(SIGN_SPOT_PHONE, -0.32), scale: SIGN_SPOT_PHONE.scale } };
 })();
 
 /** The slab's live edge, as points round it in plank units (-0.5..0.5 across, -0.5..0.5 up). */

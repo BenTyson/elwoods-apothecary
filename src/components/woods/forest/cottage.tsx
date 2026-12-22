@@ -20,7 +20,7 @@ import { AP, CUP, DOOR, PORCH, H, R, WALL_T, WARM, WIN, archPath, casingGeometry
 import { barkMaterial, canopyMaterial, doorMaterial, emissive, glowSprite, thatchMaterial, wallMaterial, windowMaterial } from './cottage-materials';
 import { greeneryMaterial, growGreenery } from './cottage-vines';
 import { buildProps, lantern, logMaterial, smokeMaterial } from './cottage-props';
-import { makeSign } from './cottage-sign';
+import { SIGN, makeSign } from './cottage-sign';
 
 export interface EntryState {
   /** 1 to go in, 0 to stay (or come back) outside. */
@@ -434,6 +434,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
   }, [shared]);
 
   const tmp = useMemo(() => new THREE.Vector3(), []);
+  const placed = useRef<boolean | null>(null);
   useFrame(({ camera, size, gl, clock }) => {
     const k = entry?.current.k ?? 0;
     // the door swings in as you reach it
@@ -446,6 +447,20 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     for (const sm of built.smokes) {
       sm.getWorldPosition(tmp);
       sm.rotation.y = Math.atan2(camera.position.x - tmp.x, camera.position.z - tmp.z) - COTTAGE.yaw - built.props.chimney.rotation.y;
+    }
+    // on a tall, narrow screen the sign moves to where it can be seen
+    const portrait = size.width / size.height < 0.8;
+    if (portrait !== placed.current) {
+      placed.current = portrait;
+      const g = built.sign.group;
+      const P = portrait ? SIGN.phone : { ...SIGN, scale: 1 };
+      g.position.copy(P.pos);
+      g.rotation.y = P.yaw;
+      g.scale.setScalar(P.scale);
+      g.updateMatrixWorld(true);
+      built.sign.lampPos.copy(built.sign.lampAt).applyMatrix4(g.matrixWorld);
+      // and the nearest path lantern, which would stand in front of it, is left unlit
+      built.pathLights.children[3].visible = !portrait;
     }
     // the sign stirs in the air
     built.sign.swing.rotation.x = Math.sin(clock.elapsedTime * 0.7) * 0.03 + Math.sin(clock.elapsedTime * 1.9) * 0.01;

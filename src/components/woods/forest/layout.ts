@@ -89,9 +89,7 @@ export function nearCottage(x: number, z: number, pad = 0) {
 }
 
 /** Where the carved sign stands: metres back from the door toward the end of the walk, and off to the left. */
-export const SIGN_SPOT = (() => {
-  const back = 8.7,
-    left = 2.1;
+function signSpot(back: number, left: number) {
   const dx = PATH_JS(END_Z) - COTTAGE.door.x,
     dz = END_Z - COTTAGE.door.z;
   const l = Math.hypot(dx, dz);
@@ -99,16 +97,25 @@ export const SIGN_SPOT = (() => {
     bz = dz / l;
   // looking up the path at the door, left is (fz, -fx) with f = -back
   return { back, left, x: COTTAGE.door.x + bx * back - bz * left, z: COTTAGE.door.z + bz * back + bx * left };
-})();
+}
+export const SIGN_SPOT = signSpot(8.7, 2.1);
+/** On a tall, narrow screen the sign stands nearer, smaller and lower, beside the stones, so it fits in view. */
+export const SIGN_SPOT_PHONE = { ...signSpot(9.0, 0.8), scale: 0.62 };
 /** Near the sign, or in the line of sight to it from the end of the walk. */
 export function nearSign(x: number, z: number, pad = 0) {
-  if (Math.hypot(x - SIGN_SPOT.x, z - SIGN_SPOT.z) < 1.8 + pad) return true;
-  const ax = PATH_JS(END_Z),
-    az = END_Z;
-  const vx = SIGN_SPOT.x - ax,
-    vz = SIGN_SPOT.z - az;
-  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
-  return Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < 1.2 + pad;
+  for (const [S, near, wide] of [
+    [SIGN_SPOT, 1.8, 1.2],
+    [SIGN_SPOT_PHONE, 0.9, 0.6],
+  ] as const) {
+    if (Math.hypot(x - S.x, z - S.z) < near + pad) return true;
+    const ax = PATH_JS(END_Z),
+      az = END_Z;
+    const vx = S.x - ax,
+      vz = S.z - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+    if (Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < wide + pad) return true;
+  }
+  return false;
 }
 
 /** True where the undergrowth gives way: the fox's run, the jay's stump and the finds on the trail. */
