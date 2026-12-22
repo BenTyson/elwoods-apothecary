@@ -4,7 +4,7 @@
 // the path, with a small lantern so it can be read at night.
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
-import { COTTAGE, END_Z, type Shared } from './layout';
+import { COTTAGE, END_Z, SIGN_SPOT, type Shared } from './layout';
 import { WORDMARK_PATH } from '../Wordmark';
 import { lightGLSL } from './cottage-materials';
 import { rng } from './textures';
@@ -19,7 +19,7 @@ export const SIGN = (() => {
   const back = end.clone().sub(door).normalize();
   const f = back.clone().negate(); // looking up the path at the door
   const left = new THREE.Vector3(f.z, 0, -f.x);
-  const pos = door.clone().addScaledVector(back, 8.0).addScaledVector(left, 2.15);
+  const pos = door.clone().addScaledVector(back, SIGN_SPOT.back).addScaledVector(left, SIGN_SPOT.left);
   const to = end.clone().sub(pos);
   return { pos, yaw: Math.atan2(to.x, to.z) - 0.15 };
 })();

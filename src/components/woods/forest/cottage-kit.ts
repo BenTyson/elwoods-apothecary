@@ -6,13 +6,53 @@ import { COTTAGE } from './layout';
 export type Lamps = { uLampA: { value: THREE.Vector3 }; uLampB: { value: THREE.Vector3 }; uDoor: { value: number }; uWash: { value: THREE.Vector3 } };
 
 export const { R, H } = COTTAGE;
-export const DOOR = { w: 1.3, h: 2.35 }; // the arch's springing is at h - w / 2
-export const WIN = { w: 0.86, h: 1.05, sill: 1.3 };
+export const AP = COTTAGE.apothem;
+/** The front door: a segmental arch, its sill raised to the porch floor. */
+export const DOOR = { w: 1.3, h: 2.3, rise: 0.34, y0: 0.26 };
+/** The tall, many-paned windows. */
+export const WIN = { w: 1.0, h: 1.85, sill: 0.85, rise: 0.24 };
+/** Which walls have a window, and where along them: [wall, u]. */
+export const WINDOWS: [number, number][] = [
+  [1, -1.95],
+  [1, 1.95],
+  [0, 0.5],
+  [2, 0.85],
+  [3, 0],
+  [5, 0],
+];
 export const WALL_T = 0.42;
-export const EAVE_R = R + 0.95,
-  EAVE_Y = H + 0.2;
-export const TOP_R = 1.55,
-  TOP_Y = 8.9;
+/** The rubble-stone footing under the shakes. */
+export const FOOT = 0.55;
+/** The main roof's eaves: their apothem and height. */
+export const EAVE_AP = AP + 0.95,
+  EAVE_Y = H + 0.15;
+/** Where the main roof meets the little windowed tower on top. */
+export const ROOF_TOP = { ap: 1.85, y: EAVE_Y + (EAVE_AP - 1.85) * 0.62 };
+/** The tower (a cupola): its walls, windows and its own roof, which the great tree comes up through. */
+export const CUP = {
+  ap: 1.95,
+  y0: ROOF_TOP.y - 0.4,
+  y1: ROOF_TOP.y + 1.3,
+  win: { w: 0.6, h: 0.74, rise: 0.3, sill: ROOF_TOP.y + 0.2 },
+  eaveAp: 2.62,
+  eaveY: ROOF_TOP.y + 1.4,
+  topAp: 0.92,
+  topY: ROOF_TOP.y + 2.62,
+};
+/** The porch over the front door. */
+export const PORCH = {
+  /** Posts, out from the wall face, and either side. */
+  out: 1.2,
+  post: 1.12,
+  deck: 0.26,
+  /** Its roof: eaves either side, their height, the ridge, the front edge. */
+  pw: 1.45,
+  pe: 2.98,
+  pitch: 0.92,
+  front: 1.55,
+};
+/** Shingle exposure, the rows on every roof. */
+export const EXPO = 0.2;
 export const WARM = new THREE.Color(1.0, 0.7, 0.38);
 
 /** World position from cottage-local coordinates (local +z out through the front door). */
@@ -33,159 +73,301 @@ export function wallFrame(i: number) {
   return { n, t, mid };
 }
 
-
 /* ------------------------------------------------------------------------ */
 /* Geometry                                                                  */
 /* ------------------------------------------------------------------------ */
 
-export function archPath(path: THREE.Path | THREE.Shape, cx: number, w: number, h: number, y0 = 0) {
-  const r = w / 2;
-  path.moveTo(cx - r, y0);
-  path.lineTo(cx + r, y0);
-  path.lineTo(cx + r, y0 + h - r);
-  path.absarc(cx, y0 + h - r, r, 0, Math.PI, false);
-  path.lineTo(cx - r, y0);
+/** An opening with a segmental arch: w wide, h tall from y0, its head rising `rise` above the springing. */
+export function archPath(path: THREE.Path | THREE.Shape, cx: number, w: number, h: number, y0 = 0, rise = w / 2) {
+  const hw = w / 2;
+  const rad = (hw * hw + rise * rise) / (2 * rise);
+  const cy = y0 + h - rad;
+  const a0 = Math.atan2(rad - rise, hw);
+  path.moveTo(cx - hw, y0);
+  path.lineTo(cx + hw, y0);
+  path.lineTo(cx + hw, y0 + h - rise);
+  path.absarc(cx, cy, rad, a0, Math.PI - a0, false);
+  path.lineTo(cx - hw, y0);
+}
+
+export type Hole = { x: number; y: number; w: number; h: number; rise: number };
+
+/** A flat panel from y0 to y1, `width` wide, extruded `depth` back from its face (z = 0), with holes. */
+export function panelGeometry(width: number, y0: number, y1: number, holes: Hole[], depth: number) {
+  const s = new THREE.Shape();
+  const half = width / 2;
+  s.moveTo(-half, y0);
+  s.lineTo(half, y0);
+  s.lineTo(half, y1);
+  s.lineTo(-half, y1);
+  s.lineTo(-half, y0);
+  for (const h of holes) {
+    const p = new THREE.Path();
+    archPath(p, h.x, h.w, h.h, h.y, h.rise);
+    s.holes.push(p);
+  }
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 10 });
+  g.translate(0, 0, -depth);
+  return g;
+}
+
+/** The openings in wall i. */
+export function holesOf(i: number): Hole[] {
+  const out: Hole[] = [];
+  // the door's hole runs down below the porch floor, behind the deck
+  if (i === 1) out.push({ x: 0, y: 0, w: DOOR.w, h: DOOR.h + DOOR.y0, rise: DOOR.rise });
+  for (const [w, u] of WINDOWS) if (w === i) out.push({ x: u, y: WIN.sill, w: WIN.w, h: WIN.h, rise: WIN.rise });
+  return out;
 }
 
 /** One wall, extruded, with holes for its door and windows. Local x along the wall, y up, z out. */
-export function wallGeometry(kind: 'door' | 'window' | 'blank') {
+export function wallGeometry(i: number) {
+  const holes = holesOf(i);
+  return { g: panelGeometry(R, 0, H, holes, WALL_T), holes: holes.filter((h) => h.y > 0) };
+}
+
+/** A timber casing round an opening: a band `band` wide, standing `depth` proud of the wall. */
+export function casingGeometry(h: Hole, band: number, depth: number, head = band) {
   const s = new THREE.Shape();
-  const half = R / 2; // the corners are covered by stone quoins
-  s.moveTo(-half, 0);
-  s.lineTo(half, 0);
-  s.lineTo(half, H);
-  s.lineTo(-half, H);
-  s.lineTo(-half, 0);
-  const holes: { x: number; y: number; w: number; h: number }[] = [];
-  if (kind === 'door') {
-    const d = new THREE.Path();
-    archPath(d, 0, DOOR.w, DOOR.h);
-    // archPath starts at the bottom: a hole touching the bottom edge is fine for extrusion
-    s.holes.push(d);
-    holes.push({ x: -1.75, y: WIN.sill, w: WIN.w, h: WIN.h }, { x: 1.75, y: WIN.sill, w: WIN.w, h: WIN.h });
-  } else if (kind === 'window') holes.push({ x: 0, y: WIN.sill, w: WIN.w, h: WIN.h });
-  for (const h of holes) {
-    const p = new THREE.Path();
-    archPath(p, h.x, h.w, h.h, h.y);
-    s.holes.push(p);
-  }
-  const g = new THREE.ExtrudeGeometry(s, { depth: WALL_T, bevelEnabled: false, curveSegments: 10 });
-  g.translate(0, 0, -WALL_T);
-  return { g, holes };
-}
-
-/* The thatch ------------------------------------------------------------- */
-
-/** Rows of wooden shingles from the eaves to the ridge cap. */
-export const COURSES = 22;
-/** The eyebrow window in the thatch over the front door. */
-export const DORMER = { th: Math.PI / 2, t0: 0.27, w: 0.82, h: 0.58 };
-
-/** Old thatch is rounded at the corners: 1 at a corner, about 0.89 midway along a wall. */
-export function hexF(th: number) {
-  const w = Math.PI / 3;
-  const m = ((th % w) + w) % w;
-  return 0.33 + 0.65 * (Math.cos(Math.PI / 6) / Math.cos(m - Math.PI / 6));
-}
-
-/** The smooth thatch surface at angle th (from local +x toward +z), t from the eaves (0) to the top (1). */
-export function roofAt(th: number, t: number) {
-  const r = (EAVE_R + (TOP_R - EAVE_R) * t + Math.sin(Math.PI * t) * 0.55) * hexF(th);
-  const y = EAVE_Y + (TOP_Y - EAVE_Y) * Math.pow(Math.max(t, 0), 0.92);
-  return { r, y };
-}
-
-/** Where the boarded ridge cap begins. */
-export function ridgeEdge(th: number) {
-  void th;
-  return 0.86;
-}
-
-function angDiff(a: number, b: number) {
-  let d = (a - b) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
-/** Where the eyebrow window sits: its centre on the roof, and the slope t at its top. */
-export const dormer = (() => {
-  const base = roofAt(DORMER.th, DORMER.t0);
-  let t1 = DORMER.t0;
-  while (roofAt(DORMER.th, t1).y < base.y + DORMER.h && t1 < 1) t1 += 0.002;
-  return { r: base.r + 0.04, y0: base.y, t1 };
-})();
-
-export function roofGeometry() {
-  // a deep thatch over the six walls, rounded at the corners the way old thatch is: a thick
-  // rolled edge at the eaves, the courses stepping up the slope, a soft swell partway, a
-  // block-cut ridge with a scalloped edge near the top, an eyebrow window over the door,
-  // and a collar where the great tree comes through; lumpy everywhere, laid by hand
-  const A = 144;
-  // the profile: from the wall top out under the eaves, round the edge and up to the tree
-  const prof: { t: number; under?: [number, number]; lump: number }[] = [
-    { t: -0.3, under: [R * 0.97, H - 0.05], lump: 0 },
-    { t: -0.2, under: [EAVE_R - 0.02, EAVE_Y - 0.24], lump: 0.3 },
-    { t: -0.1, under: [EAVE_R + 0.08, EAVE_Y - 0.14], lump: 0.5 },
-    { t: -0.02, under: [EAVE_R + 0.08, EAVE_Y + 0.03], lump: 0.5 },
-  ];
-  const N = 132;
-  for (let j = 1; j <= N; j++) prof.push({ t: j / N, lump: 1 });
-  prof.push({ t: 1.02, under: [TOP_R - 0.05, TOP_Y + 0.42], lump: 0.6 }, { t: 1.04, under: [TOP_R - 0.5, TOP_Y + 0.52], lump: 0.3 });
-  const pos: number[] = [];
-  const aT: number[] = [];
-  const aTh: number[] = [];
-  for (let j = 0; j < prof.length; j++) {
-    const P = prof[j];
-    for (let i = 0; i <= A; i++) {
-      const th = i === A ? 0 : (i / A) * Math.PI * 2; // the seam closes exactly
-      const f = hexF(th);
-      // an old roof: sagging a little between the corners, wavy along its rows
-      const sag = Math.abs(Math.sin(th * 3)) * 0.12 * Math.sin(Math.PI * Math.max(0, Math.min(1, P.t)));
-      const lump = P.lump * (0.04 * Math.sin(th * 7 + j * 0.15) + 0.025 * Math.sin(th * 17 + j * 0.4) + 0.03 * Math.cos(th * 3 + j * 0.25)) - sag * P.lump;
-      let r: number, y: number;
-      if (P.under) {
-        r = P.under[0] * f;
-        y = P.under[1] + (j >= 1 && j <= 3 ? 0.08 * Math.sin(th * 5 + 1) : 0);
-      } else {
-        ({ r, y } = roofAt(th, P.t));
-        const t = P.t;
-        const edge = ridgeEdge(th);
-        // each course's butt end stands proud of the one above it
-        if (t < edge) r += 0.055 * (1 - ((t * COURSES) % 1));
-        // the ridge cap, boards laid over the top rows
-        r += 0.1 * THREE.MathUtils.smoothstep(t, edge - 0.006, edge + 0.004);
-        // the eyebrow: a hollow for the window, and the thatch sweeping out over it
-        const d = Math.abs(angDiff(th, DORMER.th));
-        const core = 1 - THREE.MathUtils.smoothstep(d, 0.075, 0.115);
-        if (t > DORMER.t0 - 0.02 && t < dormer.t1) r = r + (Math.min(r, dormer.r - 0.12) - r) * core;
-        const ht = (t - dormer.t1) / 0.17;
-        const g = Math.exp(-((d / 0.17) ** 2));
-        const amt = g * (ht < 0 ? THREE.MathUtils.smoothstep(ht, -0.18, 0) : Math.pow(Math.max(0, 1 - ht), 1.6));
-        r = Math.max(r, r + (dormer.r + 0.34 - ht * 0.2 - r) * amt);
-        y += 0.06 * amt;
-      }
-      r += lump;
-      y += lump * 0.4;
-      pos.push(Math.cos(th) * r, y, Math.sin(th) * r);
-      aT.push(P.t);
-      aTh.push(th);
-    }
-  }
-  const idx: number[] = [];
-  for (let j = 0; j < prof.length - 1; j++)
-    for (let i = 0; i < A; i++) {
-      const a = j * (A + 1) + i,
-        b = (j + 1) * (A + 1) + i;
-      idx.push(a, b, b + 1, a, b + 1, a + 1);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1));
-  g.setAttribute('aTh', new THREE.Float32BufferAttribute(aTh, 1));
-  g.setIndex(idx);
-  g.computeVertexNormals();
+  archPath(s, h.x, h.w + band * 2, h.h + head + (h.y > 0 ? band * 0.5 : 0), h.y - (h.y > 0 ? band * 0.5 : 0), h.rise + band * 0.4);
+  const p = new THREE.Path();
+  archPath(p, h.x, h.w, h.h, h.y, h.rise);
+  s.holes.push(p);
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 10 });
   return g;
+}
+
+/* The roofs --------------------------------------------------------------- */
+
+/** On a hexagon of apothem a, the distance from the centre at angle th is a * hexK(th). */
+export function hexK(th: number) {
+  const w = Math.PI / 3;
+  const m = (((th % w) + w) % w) - w / 2;
+  return 1 / Math.cos(m);
+}
+/** How far along a facet: 0 at a hip (corner), 1 midway between two. */
+function facetW(th: number) {
+  const w = Math.PI / 3;
+  const m = (((th % w) + w) % w) - w / 2;
+  return 1 - Math.abs(m) / (w / 2);
+}
+/** Distance in metres from the nearest hip, along a row of apothem a. */
+function hipDist(th: number, a: number) {
+  const w = Math.PI / 3;
+  const m = (((th % w) + w) % w) - w / 2;
+  return a * (Math.tan(w / 2) - Math.abs(Math.tan(m)));
+}
+
+type RoofSpec = {
+  eaveAp: number;
+  eaveY: number;
+  topAp: number;
+  topY: number;
+  /** A bellcast: shallower at the eaves, steeper above. */
+  flare: number;
+  /** How far an old roof has sunk between its hips. */
+  sag: number;
+  rows: number;
+  around: number;
+  /** Under the eaves, from the wall out to the lip: [apothem, height]. */
+  under: [number, number][];
+  /** Past the top: [apothem, height]. */
+  over: [number, number][];
+  /** How far each shingle row's butt stands proud. */
+  butt: number;
+};
+
+function slope(S: RoofSpec, th: number, t: number) {
+  const ap = S.eaveAp + (S.topAp - S.eaveAp) * t;
+  const w = Math.sin((facetW(th) * Math.PI) / 2);
+  const y = S.eaveY + (S.topY - S.eaveY) * (t + S.flare * (t * t - t)) - S.sag * w * (0.55 + 0.7 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))));
+  return { ap, y };
+}
+
+const MAIN: RoofSpec = {
+  eaveAp: EAVE_AP,
+  eaveY: EAVE_Y,
+  topAp: ROOF_TOP.ap,
+  topY: ROOF_TOP.y,
+  flare: 0.24,
+  sag: 0.09,
+  rows: 120,
+  around: 144,
+  under: [
+    [AP - 0.1, H - 0.05],
+    [EAVE_AP - 0.08, EAVE_Y - 0.24],
+    [EAVE_AP + 0.02, EAVE_Y - 0.24],
+    [EAVE_AP + 0.02, EAVE_Y - 0.01],
+  ],
+  over: [[ROOF_TOP.ap - 0.25, ROOF_TOP.y + 0.04]],
+  butt: 0.045,
+};
+const CUPOLA: RoofSpec = {
+  eaveAp: CUP.eaveAp,
+  eaveY: CUP.eaveY,
+  topAp: CUP.topAp,
+  topY: CUP.topY,
+  flare: 0.18,
+  sag: 0.035,
+  rows: 60,
+  around: 72,
+  under: [
+    [CUP.ap - 0.06, CUP.y1 - 0.02],
+    [CUP.eaveAp - 0.06, CUP.eaveY - 0.18],
+    [CUP.eaveAp + 0.02, CUP.eaveY - 0.18],
+    [CUP.eaveAp + 0.02, CUP.eaveY - 0.01],
+  ],
+  // a collar of boards closing round the great tree
+  over: [
+    [CUP.topAp - 0.12, CUP.topY + 0.16],
+    [CUP.topAp - 0.42, CUP.topY + 0.24],
+  ],
+  butt: 0.04,
+};
+
+/** The main roof's smooth surface at angle th (from local +x toward +z), t from the eaves (0) to the top (1). */
+export function roofAt(th: number, t: number) {
+  const { ap, y } = slope(MAIN, th, t);
+  return { r: ap * hexK(th), y };
+}
+/** The lip of the main roof's eaves at angle th. */
+export function eaveLip(th: number) {
+  const { y } = slope(MAIN, th, 0);
+  return { r: (EAVE_AP + 0.02) * hexK(th), y: y - 0.24 };
+}
+/** The cupola roof's smooth surface. */
+export function cupolaRoofAt(th: number, t: number) {
+  const { ap, y } = slope(CUPOLA, th, t);
+  return { r: ap * hexK(th), y };
+}
+
+/** Builds roofs of shingles: each vertex knows its row (aS, metres up the slope from the eaves),
+ *  where it is along the row (aA, metres), how near a hip or ridge it is (aHip, metres) and
+ *  whether it is under the eaves (aT < 0), on the slope (0..1), or past the top (aT > 1). */
+export class RoofMesh {
+  pos: number[] = [];
+  aT: number[] = [];
+  aS: number[] = [];
+  aA: number[] = [];
+  aHip: number[] = [];
+  idx: number[] = [];
+  /** A grid of rows x cols vertices: f(j, i) gives [x, y, z, t, s, a, hip]. */
+  grid(rows: number, cols: number, f: (j: number, i: number) => number[]) {
+    const base = this.pos.length / 3;
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++) {
+        const v = f(j, i);
+        this.pos.push(v[0], v[1], v[2]);
+        this.aT.push(v[3]);
+        this.aS.push(v[4]);
+        this.aA.push(v[5]);
+        this.aHip.push(v[6]);
+      }
+    for (let j = 0; j < rows - 1; j++)
+      for (let i = 0; i < cols - 1; i++) {
+        const a = base + j * cols + i,
+          b = base + (j + 1) * cols + i;
+        this.idx.push(a, b, b + 1, a, b + 1, a + 1);
+      }
+  }
+  /** A six-sided hipped roof, laid in rows, old and a little sunken between its hips. */
+  hip(S: RoofSpec) {
+    const prof: { t: number; under?: [number, number] }[] = [];
+    S.under.forEach((u, k) => prof.push({ t: -0.3 + k * (0.28 / S.under.length), under: u }));
+    for (let j = 0; j <= S.rows; j++) prof.push({ t: j / S.rows });
+    S.over.forEach((u, k) => prof.push({ t: 1.01 + k * 0.01, under: u }));
+    const L = Math.hypot(S.eaveAp - S.topAp, S.topY - S.eaveY);
+    const A = S.around;
+    const seam = -Math.PI / 2; // at the back
+    this.grid(prof.length, A + 1, (j, i) => {
+      const P = prof[j];
+      const th = seam + (i / A) * Math.PI * 2;
+      const k = hexK(th);
+      let ap: number, y: number;
+      if (P.under) {
+        ap = P.under[0];
+        y = P.under[1] - (P.t < 0 ? S.sag * 0.55 * Math.sin((facetW(th) * Math.PI) / 2) : 0);
+      } else {
+        ({ ap, y } = slope(S, th, P.t));
+        // each row's butt end stands proud of the row above it
+        ap += S.butt * (1 - (((P.t * L) / EXPO) % 1));
+        // the hip caps, boards laid along each corner
+        const hd = hipDist(th, ap);
+        ap += 0.05 * (1 - THREE.MathUtils.smoothstep(hd, 0.07, 0.15));
+        // laid by hand: not quite straight
+        ap += 0.012 * Math.sin(th * 23 + j * 0.7) + 0.01 * Math.sin(th * 41 + j * 0.31);
+      }
+      const r = ap * k;
+      const s = P.t < 0 ? P.t : P.t > 1 ? L + (P.t - 1) * 10 : P.t * L;
+      return [Math.cos(th) * r, y, Math.sin(th) * r, P.t, s, (i / A) * Math.PI * 2 * ap * 1.04, hipDist(th, ap)];
+    });
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('aT', new THREE.Float32BufferAttribute(this.aT, 1));
+    g.setAttribute('aS', new THREE.Float32BufferAttribute(this.aS, 1));
+    g.setAttribute('aA', new THREE.Float32BufferAttribute(this.aA, 1));
+    g.setAttribute('aHip', new THREE.Float32BufferAttribute(this.aHip, 1));
+    g.setIndex(this.idx);
+    g.computeVertexNormals();
+    return g;
+  }
+}
+
+/** The main roof and the cupola's roof. */
+export function roofGeometry() {
+  const m = new RoofMesh();
+  m.hip(MAIN);
+  m.hip(CUPOLA);
+  return m.build();
+}
+
+/** The porch roof: a steep gable over the door, running back into the main roof. */
+export function porchRoofGeometry() {
+  const P = PORCH;
+  const ridgeY = P.pe + P.pw * P.pitch;
+  // run it back until its ridge is well inside the main roof
+  let back = AP;
+  while (back > 2.5 && roofAt(Math.PI / 2, (EAVE_AP - back) / (EAVE_AP - ROOF_TOP.ap)).y < ridgeY + 0.15) back -= 0.05;
+  const z1 = AP + P.front;
+  const L = Math.hypot(P.pw, P.pw * P.pitch);
+  const m = new RoofMesh();
+  const nu = 24,
+    nz = 30;
+  const thick = 0.14;
+  for (const side of [-1, 1]) {
+    // the slope: u from the eave (0) to the ridge (1)
+    m.grid(nu + 1, nz + 1, (j, i0) => {
+      const i = side > 0 ? i0 : nz - i0;
+      const u = j / nu;
+      const z = back + (z1 - back) * (i / nz);
+      const s = u * L;
+      let x = side * P.pw * (1 - u);
+      let y = P.pe + P.pw * P.pitch * u;
+      const off = 0.04 * (1 - ((s / EXPO) % 1)) + 0.05 * (1 - THREE.MathUtils.smoothstep((1 - u) * L, 0.07, 0.15));
+      // and pushed out along the slope's normal
+      x += side * off * 0.74;
+      y += off * 0.67;
+      // a little sunken in the middle, as old porches are
+      y -= 0.05 * Math.sin(Math.PI * (i / nz)) * Math.sin(Math.PI * u);
+      return [x, y, z, 0.5, s, z * 1.0 + side * 7.0, (1 - u) * L];
+    });
+    // its underside, boarded
+    m.grid(nu + 1, nz + 1, (j, i0) => {
+      const i = side > 0 ? nz - i0 : i0;
+      const u = j / nu;
+      const z = back + (z1 - back) * (i / nz);
+      return [side * P.pw * (1 - u), P.pe + P.pw * P.pitch * u - thick, z, -0.5, -0.1, z, 9];
+    });
+    // the fascia along the eave
+    m.grid(2, nz + 1, (j, i0) => {
+      const i = side > 0 ? i0 : nz - i0;
+      const z = back + (z1 - back) * (i / nz);
+      return [side * (P.pw + 0.02), P.pe - thick + j * (thick + 0.03), z, -0.1, -0.1, z, 9];
+    });
+  }
+  return { g: m.build(), back, ridgeY };
 }
 
 /** A point on the wall: wall i, u along it (left to right seen from outside), v up, off out from its face. */

@@ -7,7 +7,7 @@ import { common } from './glsl';
 import type { Shared } from './layout';
 import { lightGLSL } from './cottage-materials';
 import { PROPS } from './cottage-props';
-import { DOOR, EAVE_R, EAVE_Y, H, R, WIN, hexF, merge, onWall, roofAt, tube, wallFrame, type Lamps } from './cottage-kit';
+import { AP, CUP, H, PORCH, R, WIN, WINDOWS, cupolaRoofAt, eaveLip, holesOf as openings, merge, onWall, roofAt, tube, wallFrame, type Lamps } from './cottage-kit';
 
 /** Leaf and flower kinds, drawn by the card's shader. */
 const K = { ivy: 0, round: 1, star: 2, rose: 3, wisteria: 4, roseLeaf: 5, frond: 6 } as const;
@@ -92,10 +92,7 @@ export function greeneryMaterial(shared: Shared, lamps: Lamps) {
 
 /** The holes in each wall that the growth should mostly keep clear of: [u0, u1, v0, v1]. */
 function holesOf(wall: number): [number, number, number, number][] {
-  const win = (u: number): [number, number, number, number] => [u - WIN.w / 2 + 0.06, u + WIN.w / 2 - 0.06, WIN.sill + 0.05, WIN.sill + WIN.h - 0.05];
-  if (wall === 1) return [[-DOOR.w / 2 - 0.05, DOOR.w / 2 + 0.05, -1, DOOR.h + 0.1], win(-1.75), win(1.75)];
-  if (wall === 0 || wall === 3 || wall === 5) return [win(0)];
-  return [];
+  return openings(wall).map((h) => [h.x - h.w / 2 - 0.08, h.x + h.w / 2 + 0.08, h.y > 0 ? h.y + 0.05 : -1, h.y + h.h - 0.08]);
 }
 function keepClear(wall: number, u: number, v: number) {
   for (const [u0, u1, v0, v1] of holesOf(wall)) {
@@ -282,16 +279,27 @@ export function growGreenery(r: () => number) {
   // Climbing roses either side of the front windows, arching over them; ivy everywhere else.
   climb(1, -2.55, 'rose', 0.05);
   climb(1, 2.5, 'rose', 0.05);
-  climb(1, -1.05, 'jasmine', 0.035);
-  climb(1, 1.08, 'jasmine', 0.035);
   for (const s of [-1, 1]) {
-    // the rose arching over each window
+    // the rose arching over each front window
     const arch: THREE.Vector3[] = [];
     for (let k = 0; k <= 8; k++) {
       const a = (k / 8) * Math.PI;
-      arch.push(onWall(1, s * 1.75 + Math.cos(a) * s * 0.7, WIN.sill + WIN.h - 0.1 + Math.sin(a) * 0.38, 0.09));
+      arch.push(onWall(1, s * 1.95 + Math.cos(a) * s * 0.72, WIN.sill + WIN.h - 0.35 + Math.sin(a) * 0.42, 0.11));
     }
     stem(arch, 0.035, wallFrame(1).n, 'rose', 34);
+  }
+  // ivy up the side windows' frames too, and over their heads
+  for (const [wall, u] of WINDOWS) {
+    if (wall === 1) continue;
+    const side = r() < 0.5 ? -1 : 1;
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      const uu = t < 0.6 ? u + side * (WIN.w / 2 + 0.12) : u + side * (WIN.w / 2 + 0.12) * Math.cos(((t - 0.6) / 0.4) * Math.PI * 0.85);
+      const v = t < 0.6 ? WIN.sill - 0.6 + (t / 0.6) * (WIN.h + 0.3) : WIN.sill + WIN.h - 0.3 + Math.sin(((t - 0.6) / 0.4) * Math.PI * 0.85) * 0.4;
+      pts.push(onWall(wall, uu, v, 0.1));
+    }
+    stem(pts, 0.03, wallFrame(wall).n, r() < 0.5 ? 'jasmine' : 'ivy', 36);
   }
   for (const [wall, u0, dress] of [
     [0, -1.4, 'ivy'],
@@ -308,24 +316,45 @@ export function growGreenery(r: () => number) {
   ] as [number, number, Dress][])
     climb(wall, u0, dress, 0.04 + r() * 0.02);
 
-  // jasmine round the door arch, from both sides, meeting at the top
-  for (const side of [-1, 1]) {
-    const pts: THREE.Vector3[] = [];
-    for (let k = 0; k <= 10; k++) {
-      const t = k / 10;
-      const rr = DOOR.w / 2 + 0.42;
-      let u: number, v: number;
-      if (t < 0.45) {
-        u = side * (rr + Math.sin(t * 20) * 0.06);
-        v = (t / 0.45) * (DOOR.h - DOOR.w / 2);
-      } else {
-        const a = ((t - 0.45) / 0.55) * (Math.PI / 2) * 1.12;
-        u = side * Math.cos(a) * rr;
-        v = DOOR.h - DOOR.w / 2 + Math.sin(a) * rr;
+  // up the porch posts: a rose winding up one, jasmine up the other, meeting over the arch;
+  // ivy along the bargeboards and spilling off the porch roof
+  {
+    const P = PORCH;
+    const zp = AP + P.out;
+    const fwd = new THREE.Vector3(0, 0, 1);
+    for (const side of [-1, 1]) {
+      const pts: THREE.Vector3[] = [];
+      const turns = 2.4 + r();
+      for (let k = 0; k <= 16; k++) {
+        const t = k / 16;
+        const a = t * turns * Math.PI * 2 + side;
+        pts.push(new THREE.Vector3(side * P.post + Math.cos(a) * 0.15, P.deck + t * (P.pe - P.deck - 0.4), zp + Math.sin(a) * 0.15));
       }
-      pts.push(onWall(1, u, v, 0.15 + Math.sin(t * 9 + side) * 0.03));
+      // then along the arch toward the middle
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 6;
+        const x = side * P.post * (1 - t * 0.95);
+        pts.push(new THREE.Vector3(x, P.pe - 0.42 + Math.sin(t * Math.PI * 0.5) * 0.2 + Math.sin(k * 2.1) * 0.04, zp + 0.14));
+      }
+      stem(pts, 0.04, (p) => new THREE.Vector3(p.x - side * P.post * 0.5, 0.2, p.z - zp + 0.6).normalize(), side < 0 ? 'rose' : 'jasmine', 44);
+      // along the bargeboard, toward the peak
+      const bb: THREE.Vector3[] = [];
+      for (let k = 0; k <= 6; k++) {
+        const t = k / 6;
+        const x = side * P.pw * (1 - t * 0.8);
+        bb.push(new THREE.Vector3(x, P.pe + (P.pw - Math.abs(x)) * P.pitch + 0.08 + Math.sin(k * 1.7) * 0.04, AP + P.front + 0.1));
+      }
+      stem(bb, 0.03, fwd, 'ivy', 46);
+      // trailing off the porch eaves
+      for (let k = 0; k < 7; k++) {
+        const z = AP + 0.2 + r() * (P.front - 0.2);
+        const top = new THREE.Vector3(side * (P.pw + 0.05), P.pe - 0.12, z);
+        const len = 0.2 + r() * 0.5;
+        const tp = [top.clone().add(new THREE.Vector3(-side * 0.1, 0.16, 0)), top];
+        for (let j = 1; j <= 3; j++) tp.push(top.clone().add(new THREE.Vector3(side * (r() - 0.4) * 0.06 * j, -(j / 3) * len, (r() - 0.5) * 0.05)));
+        stem(tp, 0.02, new THREE.Vector3(side, 0, 0.3).normalize(), 'ivy', 38);
+      }
     }
-    stem(pts, 0.06, wallFrame(1).n, 'jasmine', 40);
   }
 
   // Ivy trailing down off the thatch all round, shorter over the door.
@@ -334,21 +363,22 @@ export function growGreenery(r: () => number) {
     const th = (k / 64) * Math.PI * 2 + (r() - 0.5) * 0.08;
     const front = Math.abs(((th - Math.PI / 2 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
     if (front > 2.3 && r() < 0.6) continue; // the back, out of sight
-    const nearDoor = front < 0.28;
-    const len = nearDoor ? 0.15 + r() * 0.2 : 0.3 + r() * (r() < 0.3 ? 1.3 : 0.6);
-    const lip = (EAVE_R + 0.1) * hexF(th);
-    const top = new THREE.Vector3(Math.cos(th) * lip, EAVE_Y - 0.14, Math.sin(th) * lip);
-    const pts = [top.clone().setY(EAVE_Y + 0.04).addScaledVector(radial(top), -0.12), top];
+    const lipAt = eaveLip(th);
+    if (Math.sin(th) > 0.9 && Math.abs(Math.cos(th) * lipAt.r) < PORCH.pw + 0.15) continue; // the porch roof is there
+    const len = 0.3 + r() * (r() < 0.3 ? 1.3 : 0.6);
+    const lip = lipAt.r + 0.06;
+    const top = new THREE.Vector3(Math.cos(th) * lip, lipAt.y + 0.08, Math.sin(th) * lip);
+    const pts = [top.clone().setY(lipAt.y + 0.28).addScaledVector(radial(top), -0.14), top];
     for (let j = 1; j <= 3; j++) pts.push(top.clone().addScaledVector(radial(top), (r() - 0.6) * 0.1 * j).setY(top.y - (j / 3) * len));
     stem(pts, 0.022, radial, 'ivy', 34);
   }
-  // and creeping up from the eaves over the lower courses here and there
-  for (let k = 0; k < 44; k++) {
-    const th = Math.PI / 2 + (r() - 0.5) * 3.8;
-    if (Math.abs(th - Math.PI / 2) < 0.3) continue;
+  // and creeping up from the eaves over the shingles, some a long way up
+  for (let k = 0; k < 70; k++) {
+    const th = Math.PI / 2 + (r() - 0.5) * 4.0;
+    if (Math.abs(th - Math.PI / 2) < 0.24) continue;
     const pts: THREE.Vector3[] = [];
     let a = th;
-    const reach = 0.12 + r() * 0.4;
+    const reach = 0.12 + Math.pow(r(), 1.5) * 0.75;
     for (let j = 0; j <= 5; j++) {
       const t = -0.02 + (j / 5) * reach;
       a += (r() - 0.5) * 0.05;
@@ -356,6 +386,41 @@ export function growGreenery(r: () => number) {
       pts.push(new THREE.Vector3(Math.cos(a) * (rr + 0.12), y + 0.05, Math.sin(a) * (rr + 0.12)));
     }
     stem(pts, 0.025, (p) => radial(p).setY(0.8).normalize(), 'ivy', 40);
+  }
+
+  // ivy that has reached the cupola: climbing its walls from the roof, and over its eaves
+  for (let k = 0; k < 16; k++) {
+    const th = Math.PI / 2 + (r() - 0.5) * 3.4;
+    const kk = 1 / Math.cos(((((th % (Math.PI / 3)) + Math.PI / 3) % (Math.PI / 3)) - Math.PI / 6));
+    const rad = (CUP.ap + 0.04) * kk;
+    const pts: THREE.Vector3[] = [];
+    let a = th;
+    const y0 = CUP.y0 + 0.35;
+    const h = 0.4 + r() * 1.0;
+    for (let j = 0; j <= 5; j++) {
+      a += (r() - 0.5) * 0.12;
+      pts.push(new THREE.Vector3(Math.cos(a) * rad, y0 + (j / 5) * h, Math.sin(a) * rad));
+    }
+    stem(pts, 0.022, (p) => radial(p), 'ivy', 44);
+  }
+  for (let k = 0; k < 22; k++) {
+    const th = Math.PI / 2 + (r() - 0.5) * 3.6;
+    const pts: THREE.Vector3[] = [];
+    let a = th;
+    const reach = 0.1 + r() * 0.45;
+    for (let j = 0; j <= 4; j++) {
+      const t = -0.02 + (j / 4) * reach;
+      a += (r() - 0.5) * 0.06;
+      const { r: rr, y } = cupolaRoofAt(a, t);
+      pts.push(new THREE.Vector3(Math.cos(a) * (rr + 0.1), y + 0.05, Math.sin(a) * (rr + 0.1)));
+    }
+    // and a strand hanging off the cupola's eave
+    if (r() < 0.6) {
+      const e = cupolaRoofAt(th, 0);
+      const top = new THREE.Vector3(Math.cos(th) * (e.r + 0.08), e.y - 0.12, Math.sin(th) * (e.r + 0.08));
+      stem([pts[0], top, top.clone().setY(top.y - 0.2 - r() * 0.5)], 0.018, radial, 'ivy', 40);
+    }
+    stem(pts, 0.022, (p) => radial(p).setY(0.8).normalize(), 'ivy', 44);
   }
 
   // window boxes spilling over with flowers, ivy trailing down their fronts
@@ -379,7 +444,7 @@ export function growGreenery(r: () => number) {
   {
     const { n } = wallFrame(1);
     for (const [u, out, rad] of PROPS.pots) {
-      const top = onWall(1, u, rad * 1.5, out);
+      const top = onWall(1, u, PORCH.deck + rad * 1.5, out);
       for (let k = 0; k < 22; k++) {
         const a = r() * 6.28,
           d = Math.sqrt(r()) * rad * 0.9;
@@ -427,12 +492,14 @@ export function growGreenery(r: () => number) {
   }
   // ferns by the doorstep and along the stones
   for (const [u, out] of [
-    [-1.45, 0.95],
-    [1.5, 0.9],
-    [-1.9, 1.7],
-    [2.0, 1.8],
-    [-1.3, 2.9],
-    [1.4, 3.3],
+    [-1.75, 1.1],
+    [1.8, 1.0],
+    [-1.9, 1.9],
+    [2.0, 2.0],
+    [-1.1, 2.4],
+    [1.15, 2.6],
+    [-1.3, 3.4],
+    [1.4, 3.8],
   ])
     fern(onWall(1, u, 0, out), 0.9 + r() * 0.5);
 

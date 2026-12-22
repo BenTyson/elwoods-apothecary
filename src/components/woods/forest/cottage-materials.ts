@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { common } from './glsl';
 import { type Shared } from './layout';
-import { H, R, COURSES, type Lamps } from './cottage-kit';
+import { EXPO, FOOT, H, type Lamps } from './cottage-kit';
 
 /* ------------------------------------------------------------------------ */
 /* Materials                                                                 */
@@ -27,10 +27,10 @@ export const lightGLSL = /* glsl */ `
 `;
 
 /** The walls (or, with allStone, the chimney: rubble stone all the way up). */
-export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false) {
+export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false, top = H, foot = FOOT) {
   return new THREE.ShaderMaterial({
     defines: { ALL_STONE: allStone ? 1 : 0 },
-    uniforms: { ...shared, ...lamps, uLen: { value: R } },
+    uniforms: { ...shared, ...lamps, uTop: { value: top }, uFoot: { value: foot } },
     vertexShader: /* glsl */ `
       varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal; varying vec3 vLN;
       void main() {
@@ -43,7 +43,7 @@ export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false) {
     fragmentShader: /* glsl */ `
       ${common}
       ${lightGLSL}
-      uniform float uLen;
+      uniform float uTop; uniform float uFoot;
       varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal; varying vec3 vLN;
       // distance to the edges of irregular stones
       vec2 cells(vec2 p) {
@@ -65,7 +65,7 @@ export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false) {
         #endif
         float n1 = sn01(vec2(u, v) * 2.3), n2 = sn01(vec2(u, v) * 9.0 + 4.0);
         vec3 base;
-        float stoneTop = 0.95 + (n1 - 0.5) * 0.12;
+        float stoneTop = uFoot + (n1 - 0.5) * 0.12;
         #if ALL_STONE == 1
           stoneTop = 99.0;
         #endif
@@ -77,32 +77,33 @@ export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false) {
           base *= 0.55 + 0.45 * smoothstep(0.02, 0.09, c.x); // mortar
           base = mix(base, vec3(0.2, 0.32, 0.12) * (0.8 + 0.4 * n2), smoothstep(0.45, 0.0, v + (n1 - 0.5) * 0.4) * 0.8);
         } else {
-          // oak frame: sill, top plate, a rail, posts, and a brace in each bay
-          float half_ = uLen * 0.5;
-          float beam = 0.0;
-          beam = max(beam, step(v, stoneTop + 0.2));
-          beam = max(beam, step(${(H - 0.24).toFixed(2)}, v));
-          beam = max(beam, step(abs(v - 2.15), 0.08));
-          float bay = 1.4;
-          float k = floor((u + half_) / bay);
-          float fu = (u + half_) - k * bay;
-          beam = max(beam, step(fu, 0.1) + step(bay - 0.1, fu));
-          beam = max(beam, step(half_ - 0.16, abs(u)));
-          // braces: one diagonal per bay below the rail, leaning alternately
-          float s = mod(k, 2.0) < 1.0 ? 1.0 : -1.0;
-          float bu = (s > 0.0 ? fu : bay - fu) / bay;
-          float bv = (v - stoneTop - 0.2) / (2.07 - stoneTop - 0.2);
-          beam = max(beam, step(abs(bu - bv), 0.07) * step(0.0, bv) * step(bv, 1.0));
-          beam = clamp(beam, 0.0, 1.0);
-          // lime plaster, stained and patched, greener toward the ground
-          vec3 plaster = vec3(0.84, 0.78, 0.64) * (0.88 + 0.12 * n1) - vec3(0.08, 0.07, 0.04) * smoothstep(0.55, 0.85, n2);
-          plaster = mix(plaster, vec3(0.5, 0.55, 0.38), smoothstep(1.8, 0.9, v) * 0.25 * n1);
-          float grain = sn01(vec2(u * 30.0, v * 2.0)) * 0.5 + sn01(vec2(u * 3.0, v * 40.0)) * 0.5;
-          vec3 oak = vec3(0.24, 0.17, 0.11) * (0.75 + 0.45 * grain);
-          base = mix(plaster, oak, beam);
+          // hand-split cedar shakes, each row lapping the one below, gone silver and brown
+          float row = floor(v / 0.19);
+          float f = fract(v / 0.19);
+          float x = u / 0.2 + hash21(vec2(row, 7.0)) * 5.0;
+          float cI = floor(x + sn01(vec2(row, 2.0)) * 0.6);
+          float fx = fract(x);
+          float id = hash21(vec2(cI, row));
+          vec3 cedar = mix(vec3(0.44, 0.29, 0.18), vec3(0.32, 0.21, 0.13), smoothstep(0.3, 0.75, id));
+          cedar = mix(cedar, vec3(0.37, 0.35, 0.31), smoothstep(0.35, 0.8, n1) * 0.5);
+          cedar = mix(cedar, vec3(0.22, 0.15, 0.1), step(id, 0.1));
+          cedar = mix(cedar, vec3(0.52, 0.34, 0.2), step(0.93, id));
+          float grain = sn01(vec2(fx * 8.0 + id * 17.0, f * 1.2 + row)) * 0.6 + sn01(vec2(fx * 28.0, f * 4.0 + id * 5.0)) * 0.4;
+          cedar *= 0.76 + 0.38 * grain;
+          float gap = smoothstep(0.06, 0.0, fx) + smoothstep(0.94, 1.0, fx);
+          cedar *= 1.0 - 0.65 * clamp(gap, 0.0, 1.0);
+          cedar *= 1.0 - 0.55 * smoothstep(0.78, 1.0, f); // the shadow under the row above
+          cedar *= 1.0 + 0.15 * smoothstep(0.12, 0.0, f); // the butt edge catching the light
+          // green creeping up from the ground, and in the damp under the eaves
+          float damp = smoothstep(stoneTop + 1.1, stoneTop, v + (n2 - 0.5) * 0.5) * 0.65 + smoothstep(uTop - 0.9, uTop - 0.3, v) * 0.25;
+          cedar = mix(cedar, vec3(0.2, 0.28, 0.12) * (0.8 + 0.4 * n2), damp * smoothstep(0.35, 0.75, n1 + gap * 0.3));
+          // a plain oak board under the eaves
+          float og = sn01(vec2(u * 30.0, v * 2.0)) * 0.5 + sn01(vec2(u * 3.0, v * 40.0)) * 0.5;
+          vec3 oak = vec3(0.26, 0.18, 0.11) * (0.75 + 0.45 * og);
+          base = mix(cedar, oak, step(uTop - 0.28, v) * step(v, uTop + 0.02));
         }
         // the deep reveal round the windows and door: worn oak
-        float reveal = step(abs(vLN.z), 0.5) * step(v, ${(H - 0.05).toFixed(2)});
+        float reveal = step(abs(vLN.z), 0.5) * step(v, uTop - 0.05);
         base = mix(base, vec3(0.3, 0.21, 0.13) * (0.8 + 0.3 * n2), reveal * step(stoneTop, v));
         // snow on anything flat facing up
         base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.7, 0.95, N.y));
@@ -114,15 +115,16 @@ export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false) {
   });
 }
 
-/** The roof: old wooden shingles, split by hand, weathered silver and brown, mossy low down. */
+/** The roofs: old wooden shingles, split by hand, weathered silver and brown, mossy and lichened,
+ *  with boards along the hips and ridges and dark boarding under the eaves. */
 export function thatchMaterial(shared: Shared, lamps: Lamps) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, ...lamps },
     vertexShader: /* glsl */ `
-      attribute float aT; attribute float aTh;
-      varying vec3 vWorld; varying vec3 vN; varying float vT; varying float vTh;
+      attribute float aT; attribute float aS; attribute float aA; attribute float aHip;
+      varying vec3 vWorld; varying vec3 vN; varying float vT; varying float vS; varying float vA; varying float vHip;
       void main() {
-        vT = aT; vTh = aTh;
+        vT = aT; vS = aS; vA = aA; vHip = aHip;
         vec4 w = modelMatrix * vec4(position, 1.0);
         vWorld = w.xyz;
         vN = normalize(mat3(modelMatrix) * normal);
@@ -131,52 +133,54 @@ export function thatchMaterial(shared: Shared, lamps: Lamps) {
     fragmentShader: /* glsl */ `
       ${common}
       ${lightGLSL}
-      varying vec3 vWorld; varying vec3 vN; varying float vT; varying float vTh;
+      varying vec3 vWorld; varying vec3 vN; varying float vT; varying float vS; varying float vA; varying float vHip;
       void main() {
         vec3 N = normalize(vN);
-        float t = vT;
-        float across = vTh * mix(6.2, 1.8, clamp(t, 0.0, 1.0)); // metres round the roof, roughly
-        float ridge = step(0.86, t);
-        float underEave = step(t, 0.0);
+        float under = step(vT, 0.0);
+        float over = step(1.005, vT);
+        float cap = max(1.0 - smoothstep(0.1, 0.13, vHip), over) * (1.0 - under);
+        float across = vA;
         // rows of shingles; each row offset from the one below, each shingle its own width
-        float rowF = t * ${COURSES.toFixed(1)};
+        float rowF = vS / ${EXPO.toFixed(2)};
         float row = floor(rowF);
         float f = fract(rowF);
-        float x = across / 0.27 + hash21(vec2(row, 3.0)) * 7.0;
-        float col = floor(x + sn01(vec2(row, 1.0)) * 0.6);
+        float x = across / 0.24 + hash21(vec2(row, 3.0)) * 7.0;
+        float cI = floor(x + sn01(vec2(row, 1.0)) * 0.6);
         float fx = fract(x);
-        float id = hash21(vec2(col, row));
-        // weathered: most silvered grey-brown, some darker, some a warmer new-ish cedar
-        vec3 wood = mix(vec3(0.38, 0.33, 0.28), vec3(0.3, 0.22, 0.15), smoothstep(0.3, 0.7, id));
-        wood = mix(wood, vec3(0.5, 0.33, 0.2), step(0.9, id));
-        wood = mix(wood, vec3(0.2, 0.15, 0.11), step(id, 0.08));
+        float id = hash21(vec2(cI, row));
+        // weathered: most a dark silvered grey-brown, some darker, some a warmer cedar
+        vec3 wood = mix(vec3(0.33, 0.29, 0.25), vec3(0.25, 0.19, 0.14), smoothstep(0.3, 0.7, id));
+        wood = mix(wood, vec3(0.45, 0.29, 0.18), step(0.9, id));
+        wood = mix(wood, vec3(0.16, 0.13, 0.1), step(id, 0.1));
         // grain running down each shingle, splits here and there
         float grain = sn01(vec2(fx * 9.0 + id * 20.0, f * 1.5 + row)) * 0.6 + sn01(vec2(fx * 30.0 + id * 9.0, f * 3.0)) * 0.4;
         wood *= 0.75 + 0.4 * grain;
         float split = step(0.985, sn01(vec2(fx * 60.0 + id * 40.0, row * 3.0))) * step(0.4, f);
         wood *= 1.0 - split * 0.6;
-        // the gaps between shingles, the shadow under each row's butt end, the curled-up corners
-        float gap = smoothstep(0.05, 0.0, fx) + smoothstep(0.95, 1.0, fx);
-        wood *= 1.0 - 0.75 * clamp(gap, 0.0, 1.0) * (1.0 - ridge);
-        wood *= mix(0.45 + 0.55 * smoothstep(0.0, 0.18, f), 1.0, ridge);
-        wood *= 1.0 + 0.18 * smoothstep(0.75, 1.0, f) * (1.0 - ridge);
-        // the ridge cap: boards laid round, with a row of nails
-        float board = fract(across / 0.9 + 0.3);
-        vec3 cap = vec3(0.28, 0.2, 0.13) * (0.75 + 0.4 * sn01(vec2(across * 2.0, t * 60.0))) * (0.7 + 0.3 * smoothstep(0.0, 0.03, board) * smoothstep(1.0, 0.97, board));
-        cap *= 1.0 - 0.5 * step(0.99, sn01(vec2(across * 18.0, 2.0))) * step(abs(t - 0.88), 0.006);
-        vec3 base = mix(wood, cap, ridge);
+        // a slipped or missing shingle now and then, the dark row beneath showing
+        float lost = step(0.975, hash21(vec2(cI * 1.7, row + 11.0)));
+        // the gaps between shingles, the shadow under each row's butt end
+        float gap = smoothstep(0.06, 0.0, fx) + smoothstep(0.94, 1.0, fx);
+        wood *= 1.0 - 0.75 * clamp(gap, 0.0, 1.0);
+        wood *= 0.45 + 0.55 * smoothstep(0.0, 0.2, f);
+        wood *= 1.0 + 0.16 * smoothstep(0.75, 1.0, f);
+        wood = mix(wood, vec3(0.07, 0.05, 0.04), lost * smoothstep(0.1, 0.25, f) * 0.85);
+        // the boards along the hips and ridges, nailed down
+        float board = fract(vS / 0.9 + 0.3);
+        vec3 capCol = vec3(0.24, 0.17, 0.11) * (0.75 + 0.4 * sn01(vec2(across * 2.0, vS * 30.0))) * (0.7 + 0.3 * smoothstep(0.0, 0.04, board) * smoothstep(1.0, 0.96, board));
+        vec3 base = mix(wood, capCol, cap);
         // the fascia and soffit under the eaves: dark boards
-        base = mix(base, vec3(0.2, 0.14, 0.09) * (0.7 + 0.4 * sn01(vec2(across * 3.0, t * 40.0))), underEave);
-        // moss on the lower rows and in the gaps, lichen in pale spots
-        float n = sn01(vec2(across * 1.2, t * 9.0)) * 0.6 + sn01(vec2(across * 4.0, t * 30.0)) * 0.4;
-        float low = 1.0 - smoothstep(0.0, 0.5, t);
-        float moss = smoothstep(0.52, 0.74, n + low * 0.2 + gap * 0.2 + (1.0 - f) * 0.08) * (0.35 + 0.55 * low) * (1.0 - ridge) * (1.0 - underEave);
-        vec3 mossCol = mix(vec3(0.15, 0.24, 0.08), vec3(0.32, 0.42, 0.14), sn01(vec2(across, t * 4.0) * 14.0));
+        base = mix(base, vec3(0.18, 0.12, 0.08) * (0.7 + 0.4 * sn01(vec2(across * 3.0, vT * 40.0))), under);
+        // moss thick on the lower rows and in the gaps, lichen in pale spots
+        float n = sn01(vec2(across * 1.1, vS * 2.2)) * 0.6 + sn01(vec2(across * 4.0, vS * 8.0)) * 0.4;
+        float low = 1.0 - smoothstep(0.0, 2.6, vS);
+        float moss = smoothstep(0.5, 0.72, n + low * 0.22 + gap * 0.2 + (1.0 - f) * 0.08 + cap * 0.1) * (0.4 + 0.5 * low) * (1.0 - under);
+        vec3 mossCol = mix(vec3(0.14, 0.23, 0.07), vec3(0.33, 0.43, 0.14), sn01(vec2(across, vS) * 6.0));
         base = mix(base, mossCol, moss);
-        float lichen = smoothstep(0.82, 0.86, sn01(vec2(across * 7.0, t * 50.0))) * (1.0 - moss) * (1.0 - underEave);
+        float lichen = smoothstep(0.82, 0.86, sn01(vec2(across * 7.0, vS * 12.0))) * (1.0 - moss) * (1.0 - under);
         base = mix(base, vec3(0.62, 0.64, 0.52), lichen * 0.5);
-        // snow on the roof, lying on each row, thinner where moss and the warm ridge show
-        float snow = uWinter * smoothstep(0.32, 0.6, N.y + (grain - 0.5) * 0.25 - moss * 0.3 + f * 0.12) * (0.65 + 0.35 * smoothstep(0.3, 0.7, n)) * (1.0 - underEave);
+        // snow lying on each row, thinner where moss shows
+        float snow = uWinter * smoothstep(0.32, 0.6, N.y + (grain - 0.5) * 0.25 - moss * 0.3 + f * 0.12) * (0.65 + 0.35 * smoothstep(0.3, 0.7, n)) * (1.0 - under);
         vec3 snowCol = vec3(0.9, 0.93, 0.97) * (0.92 + 0.08 * grain);
         base = mix(base, snowCol, snow);
         float lam = max(dot(N, uSunDir), 0.0);
@@ -189,26 +193,41 @@ export function thatchMaterial(shared: Shared, lamps: Lamps) {
   });
 }
 
-/** Warm glass: leaded diamond panes lit from inside. */
-export function windowMaterial(shared: Shared) {
+/** Warm glass in many small panes, lit from inside: shelves of jars stand against the big windows. */
+export function windowMaterial(shared: Shared, grid = new THREE.Vector2(3, 6), shelves = 1) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...shared, uDoor: { value: 0 } },
+    uniforms: { ...shared, uDoor: { value: 0 }, uGrid: { value: grid }, uShelf: { value: shelves } },
     vertexShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vWorld;
       void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `
       ${common}
-      uniform float uDoor;
+      uniform float uDoor; uniform vec2 uGrid; uniform float uShelf;
       varying vec2 vUv; varying vec3 vWorld;
       void main() {
-        vec2 p = vUv * vec2(4.0, 5.0);
-        float a = abs(fract(p.x + p.y) - 0.5), b = abs(fract(p.x - p.y) - 0.5);
-        float lead = smoothstep(0.42, 0.47, max(a, b));
-        float frame = step(0.47, abs(vUv.x - 0.5)) + step(0.47, abs(vUv.y - 0.5)) + step(abs(vUv.x - 0.5), 0.025);
         float flick = 0.9 + 0.1 * sin(uTime * 5.0 + vWorld.x) * sin(uTime * 2.3 + vWorld.z);
-        vec3 glow = vec3(1.0, 0.68, 0.34) * (0.6 + 0.5 * smoothstep(0.9, 0.1, vUv.y)) * flick * (0.9 + uMagic * 0.6);
+        vec3 glow = vec3(1.0, 0.68, 0.34) * (0.55 + 0.55 * smoothstep(0.95, 0.15, vUv.y)) * flick * (0.9 + uMagic * 0.6);
         glow *= 0.85 + 0.15 * sn01(vUv * 7.0);
-        vec3 col = mix(glow, vec3(0.06, 0.045, 0.03), max(lead * 0.9, clamp(frame, 0.0, 1.0)));
+        vec3 col = glow;
+        // shelves inside, lined with jars and bottles, dark against the firelight
+        if (uShelf > 0.5) {
+          for (int k = 0; k < 3; k++) {
+            float sy = vUv.y - (0.16 + float(k) * 0.24);
+            float cx = vUv.x * 7.0 + float(k) * 3.7;
+            float cell = floor(cx), fc = fract(cx);
+            float h = 0.05 + 0.11 * hash21(vec2(cell, float(k)));
+            float wdt = 0.18 + 0.2 * hash21(vec2(cell, float(k) + 7.0));
+            float jar = step(0.0, sy) * step(sy, h) * step(abs(fc - 0.5), wdt) * step(0.3, hash21(vec2(cell, float(k) + 3.0)));
+            vec3 tint = mix(vec3(0.55, 0.3, 0.1), vec3(0.3, 0.42, 0.18), hash21(vec2(cell, float(k) + 5.0)));
+            col = mix(col, glow * tint * 0.9, jar * 0.75);
+            col = mix(col, vec3(0.09, 0.06, 0.04), step(abs(sy + 0.006), 0.009));
+          }
+        }
+        // the glazing bars, and the frame
+        vec2 g = fract(vUv * uGrid);
+        float bar = step(g.x, 0.045) + step(0.955, g.x) + step(g.y, 0.03) + step(0.97, g.y);
+        float frame = step(0.46, abs(vUv.x - 0.5)) + step(vUv.y, 0.03);
+        col = mix(col, vec3(0.05, 0.04, 0.03), clamp(bar + frame, 0.0, 1.0));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -256,7 +275,7 @@ export function doorMaterial(shared: Shared, lamps: Lamps, paint = new THREE.Vec
   });
 }
 
-export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 = 0) {
+export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 | 3 = 0) {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, ...lamps },
     defines: { KIND: kind },
@@ -282,6 +301,12 @@ export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 = 0) 
           float grain = sn01(vec2((vWorld.x + vWorld.z) * 40.0, vWorld.y * 2.0));
           vec3 base = vec3(0.26, 0.19, 0.12) * (0.7 + 0.5 * grain) * (0.85 + 0.25 * f);
           base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.7, 0.95, N.y));
+        #elif KIND == 3
+          // the porch floor: worn planks, kept dry under the roof
+          float plank = floor((vWorld.x + vWorld.z * 0.13) / 0.16);
+          float pg = sn01(vec2(plank * 3.1, (vWorld.z - vWorld.x * 0.13) * 6.0)) * 0.5 + sn01(vec2(plank, vWorld.z * 30.0)) * 0.5;
+          vec3 base = vec3(0.3, 0.2, 0.12) * (0.7 + 0.45 * pg) * (0.8 + 0.35 * hash21(vec2(plank, 4.0)));
+          base *= 0.55 + 0.45 * smoothstep(0.0, 0.08, fract((vWorld.x + vWorld.z * 0.13) / 0.16));
         #else
           float furrow = sn01(vec2((vWorld.x + vWorld.z) * 7.0, vWorld.y * 0.9));
           vec3 base = vec3(0.3, 0.24, 0.19) * (0.5 + 0.6 * furrow) * (0.8 + 0.3 * f);

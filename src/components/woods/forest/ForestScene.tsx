@@ -14,7 +14,7 @@ import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
 import { Cottage, type EntryState } from './cottage';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
-import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, nearCottage, COTTAGE, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, nearCottage, nearSign, COTTAGE, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
 
 export interface ForestProps {
@@ -792,6 +792,7 @@ function Foliage({
         if (nearDeer(x, z, 3.5 + sz)) continue;
         if (inCreek(x, z, 1.6 + sz)) continue;
         if (inFoxRun(x, z, 0.6 + sz * 0.8)) continue;
+        if (nearSign(x, z, sz * 0.5)) continue;
         off.push(x, 0, z, sz);
         dat.push(r(), r() < 0.72 ? 1 : 0, 1.25 + r() * 0.5, 1);
         i++;

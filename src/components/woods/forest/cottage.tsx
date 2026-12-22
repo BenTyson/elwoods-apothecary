@@ -1,10 +1,11 @@
 'use client';
 
 // The cottage at the end of the trail. Old-world and six-sided, one wall for each room
-// inside: a rubble-stone base, a dark oak frame with lime-plaster infill, a deep thatched
-// roof gone mossy (snowed on in winter), and the great tree that stands in the middle of
-// the cottage rising up through the roof. Gnarled vines climb the walls and close over the
-// door, leaded windows glow, smoke curls from the chimney and two lanterns light the step.
+// inside: a rubble-stone footing under walls of weathered cedar shakes, tall many-paned
+// windows lit from within (shelves of jars against the glass), a broad hipped roof of old
+// mossy shingles (snowed on in winter), and on top a little windowed cupola that the great
+// tree, standing in the middle of the cottage, rises up through. A steep gabled porch on oak
+// posts shelters the door, fairy lights strung along it. Vines climb everything.
 // When the visitor steps inside, the door swings open on warm light (see Driver in
 // ForestScene for the walk up to it).
 
@@ -15,7 +16,7 @@ import { common, PATH_JS } from './glsl';
 import { COTTAGE, END_Z, type Shared } from './layout';
 import { rng } from './textures';
 import { glowMaterial, stoneGeometry, stoneMaterial } from './finds';
-import { DOOR, DORMER, H, R, WALL_T, WARM, WIN, archPath, dormer, merge, roofGeometry, toWorld, tube, wallFrame, wallGeometry } from './cottage-kit';
+import { AP, CUP, DOOR, PORCH, H, R, WALL_T, WARM, WIN, archPath, casingGeometry, merge, panelGeometry, porchRoofGeometry, roofGeometry, toWorld, tube, wallFrame, wallGeometry, type Hole } from './cottage-kit';
 import { barkMaterial, canopyMaterial, doorMaterial, emissive, glowSprite, thatchMaterial, wallMaterial, windowMaterial } from './cottage-materials';
 import { greeneryMaterial, growGreenery } from './cottage-vines';
 import { buildProps, lantern, logMaterial, smokeMaterial } from './cottage-props';
@@ -42,34 +43,52 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     const wallMat = wallMaterial(shared, lamps);
     const winMat = windowMaterial(shared);
     // walls: 1 is the front (door); the back (4) is blank; 2 carries the chimney
-    const kinds: ('door' | 'window' | 'blank')[] = ['window', 'door', 'blank', 'window', 'blank', 'window'];
-    const walls = kinds.map((k, i) => {
-      const { g, holes } = wallGeometry(k);
+    const walls = [0, 1, 2, 3, 4, 5].map((i) => {
+      const { g, holes } = wallGeometry(i);
       const { n, mid } = wallFrame(i);
-      const ap = COTTAGE.apothem;
       // place: wall's local z out along n, local x along the wall
       const yaw = Math.atan2(n.x, n.z);
-      return { g, holes, pos: new THREE.Vector3(n.x * ap, 0, n.z * ap), yaw, kind: k, mid };
+      return { g, holes, pos: new THREE.Vector3(n.x * AP, 0, n.z * AP), yaw, kind: i === 1 ? 'door' : 'wall', mid };
     });
-    const paneGeo = new THREE.ShapeGeometry(
-      (() => {
-        const s = new THREE.Shape();
-        archPath(s, 0, WIN.w, WIN.h);
-        return s;
-      })(),
-      10
-    );
-    // ShapeGeometry's uv is the shape's own coordinates: map them to 0..1 over the window
-    {
-      const uv = paneGeo.attributes.uv as THREE.BufferAttribute;
-      const p = paneGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / WIN.w + 0.5, p.getY(i) / WIN.h);
-    }
+    /** A pane for an opening; ShapeGeometry's uv is the shape's own coordinates, so map them to 0..1 over it. */
+    const pane = (w: number, h: number, rise: number) => {
+      const s = new THREE.Shape();
+      archPath(s, 0, w, h, 0, rise);
+      const g = new THREE.ShapeGeometry(s, 10);
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      const p = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h);
+      return g;
+    };
+    const paneGeo = pane(WIN.w, WIN.h, WIN.rise);
+    // oak casings round the windows, with a sill board under each
+    const winCasing = casingGeometry({ x: 0, y: WIN.sill, w: WIN.w, h: WIN.h, rise: WIN.rise }, 0.11, 0.06);
+    winCasing.translate(0, -WIN.sill, 0);
+
+    // the cupola: six short walls of shakes round the great tree, a little window in each
+    const cupHole: Hole = { x: 0, y: CUP.win.sill, w: CUP.win.w, h: CUP.win.h, rise: CUP.win.rise };
+    const cupSide = 2 * CUP.ap * Math.tan(Math.PI / 6);
+    const cupWallGeo = panelGeometry(cupSide + 0.02, CUP.y0, CUP.y1, [cupHole], 0.18);
+    const cupPane = pane(CUP.win.w, CUP.win.h, CUP.win.rise);
+    const cupCasing = casingGeometry(cupHole, 0.08, 0.05);
+    const cupWinMat = windowMaterial(shared, new THREE.Vector2(2, 3), 0);
+    const cupWallMat = wallMaterial(shared, lamps, false, CUP.y1, -9);
+    const cupWalls = [0, 1, 2, 3, 4, 5].map((i) => {
+      const { n } = wallFrame(i);
+      return { pos: new THREE.Vector3(n.x * CUP.ap, 0, n.z * CUP.ap), yaw: Math.atan2(n.x, n.z) };
+    });
+    const cupPostGeo = new THREE.BoxGeometry(0.15, CUP.y1 - CUP.y0, 0.15);
+    cupPostGeo.translate(0, (CUP.y0 + CUP.y1) / 2, 0);
+    const cupPosts = [0, 1, 2, 3, 4, 5].map((i) => {
+      const a = (i * Math.PI) / 3;
+      const rr = CUP.ap / Math.cos(Math.PI / 6) - 0.05;
+      return { pos: new THREE.Vector3(Math.cos(a) * rr, 0, Math.sin(a) * rr), yaw: -a };
+    });
     // the light inside, seen through the open door
     const doorGlowGeo = new THREE.ShapeGeometry(
       (() => {
         const s = new THREE.Shape();
-        archPath(s, 0, DOOR.w + 0.02, DOOR.h + 0.01);
+        archPath(s, 0, DOOR.w + 0.02, DOOR.h + 0.01, 0, DOOR.rise);
         return s;
       })(),
       10
@@ -95,22 +114,18 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     });
     // the door: arched planks, hinged on its left edge
     const doorShape = new THREE.Shape();
-    archPath(doorShape, DOOR.w / 2, DOOR.w - 0.03, DOOR.h - 0.02);
+    archPath(doorShape, DOOR.w / 2, DOOR.w - 0.03, DOOR.h - 0.02, 0, DOOR.rise);
     const doorGeo = new THREE.ExtrudeGeometry(doorShape, { depth: 0.09, bevelEnabled: false, curveSegments: 12 });
     const doorMat = doorMaterial(shared, lamps);
     const ringGeo = new THREE.TorusGeometry(0.08, 0.012, 8, 20);
     const iron = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.06, 0.055, 0.05) });
-    // a stone arch round the door
-    const archShape = new THREE.Shape();
-    archPath(archShape, 0, DOOR.w + 0.56, DOOR.h + 0.28);
-    const archHole = new THREE.Path();
-    archPath(archHole, 0, DOOR.w, DOOR.h);
-    archShape.holes.push(archHole);
-    const archGeo = new THREE.ExtrudeGeometry(archShape, { depth: 0.12, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1, curveSegments: 12 });
+    // a broad oak casing round the door
+    const archGeo = casingGeometry({ x: 0, y: DOOR.y0, w: DOOR.w, h: DOOR.h, rise: DOOR.rise }, 0.16, 0.08, 0.2);
     // window sills
-    const sillGeo = new THREE.BoxGeometry(WIN.w + 0.24, 0.08, 0.26);
+    const sillGeo = new THREE.BoxGeometry(WIN.w + 0.36, 0.07, 0.2);
 
     const roofGeo = roofGeometry();
+    const porchRoof = porchRoofGeometry();
     const thatchMat = thatchMaterial(shared, lamps);
 
     // the great tree, rising up through the middle of the roof
@@ -191,6 +206,38 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
         seeds.push(r());
       }
     }
+    // and strung along the porch: in swags under the bargeboards, and round the arch
+    {
+      const P = PORCH;
+      const zf = AP + P.front + 0.06;
+      for (const side of [-1, 1]) {
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k <= 4; k++) {
+          const x = side * (P.pw - 0.1) * (1 - k / 4);
+          pts.push(new THREE.Vector3(x, P.pe + (P.pw - Math.abs(x)) * P.pitch - 0.14, zf));
+        }
+        for (let k = 0; k < 4; k++)
+          for (let j = 0; j < 6; j++) {
+            const t = j / 6;
+            const p = pts[k].clone().lerp(pts[k + 1], t);
+            p.y -= Math.sin(t * Math.PI) * 0.13;
+            bulbs.push(p.x, p.y, p.z);
+            seeds.push(r());
+          }
+      }
+      const ax = P.post - 0.1,
+        top = P.pe - 0.26,
+        spring = top - 0.72,
+        crown = top - 0.2;
+      const rad = (ax * ax + (crown - spring) ** 2) / (2 * (crown - spring));
+      const cy = crown - rad;
+      const a0 = Math.atan2(spring - cy, ax);
+      for (let k = 0; k <= 16; k++) {
+        const a = a0 + (Math.PI - 2 * a0) * (k / 16);
+        bulbs.push(Math.cos(a) * (rad - 0.03), cy + Math.sin(a) * (rad - 0.03) - 0.04, AP + P.out + 0.1);
+        seeds.push(r());
+      }
+    }
     const bulbGeo = new THREE.BufferGeometry();
     bulbGeo.setAttribute('position', new THREE.Float32BufferAttribute(bulbs, 3));
     bulbGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 1));
@@ -238,11 +285,12 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       shared,
       {
         oak: oakMat,
+        planks: barkMaterial(shared, lamps, 3),
         iron,
         glass: lampMat,
         stone: stoneMaterial(shared),
         chimney: wallMaterial(shared, lamps, true),
-        shutter: doorMaterial(shared, lamps, new THREE.Vector4(0.36, 0.48, 0.46, 0.85)),
+        gable: wallMaterial(shared, lamps, false, 99, -9),
         terracotta: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.22, 0.14) }),
         logs: logMaterial(shared),
       },
@@ -274,21 +322,6 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     sign.group.updateMatrixWorld(true);
     sign.lampPos.copy(sign.lampAt).applyMatrix4(sign.group.matrixWorld);
 
-    // the eyebrow window in the thatch
-    const dormerGeo = new THREE.ShapeGeometry(
-      (() => {
-        const sh = new THREE.Shape();
-        archPath(sh, 0, DORMER.w, DORMER.h);
-        return sh;
-      })(),
-      10
-    );
-    {
-      const uv = dormerGeo.attributes.uv as THREE.BufferAttribute;
-      const p = dormerGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / DORMER.w + 0.5, p.getY(i) / DORMER.h);
-    }
-
     // the stepping stones up to the door
     const ap = COTTAGE.apothem;
     const stepGeo = stoneGeometry(5);
@@ -298,7 +331,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
     const back = new THREE.Vector3(PATH_JS(END_Z) - COTTAGE.door.x, 0, END_Z - COTTAGE.door.z);
     const dist = back.length();
     back.normalize();
-    for (let d = 1.1; d < dist - 1; d += 0.85 + r() * 0.2) {
+    for (let d = 2.25; d < dist - 1; d += 0.85 + r() * 0.2) {
       const w = toWorld(0, 0, ap).add(back.clone().multiplyScalar(d)).add(new THREE.Vector3((r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.2));
       const s = 0.36 + r() * 0.1;
       steps.push(new THREE.Matrix4().compose(new THREE.Vector3(w.x, 0.0, w.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6), new THREE.Vector3(s, 0.2, s * 0.85)));
@@ -372,7 +405,22 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       smokes,
       lampSprites,
       sign,
-      dormerGeo,
+      winCasing,
+      cupWallGeo,
+      cupPane,
+      cupCasing,
+      cupWinMat,
+      cupWallMat,
+      cupWalls,
+      cupPostGeo,
+      cupPosts,
+      porchRoof,
+      cupGlow: [0, 1, 2].map((i) => {
+        const { n } = wallFrame(i);
+        const sp = glowSprite('#ffb867', 1.05);
+        sp.position.set(n.x * (CUP.ap + 0.3), CUP.win.sill + CUP.win.h * 0.5, n.z * (CUP.ap + 0.3));
+        return sp;
+      }),
       stepMesh,
       spill,
       pathLights,
@@ -412,15 +460,16 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
           <mesh geometry={w.g} material={built.wallMat} />
           {w.holes.map((h, j) => (
             <group key={j}>
-              <mesh geometry={built.paneGeo} material={built.winMat} position={[h.x, h.y, -WALL_T * 0.55]} />
-              <mesh geometry={built.sillGeo} material={built.archMat} position={[h.x, h.y - 0.04, 0.06]} />
+              <mesh geometry={built.paneGeo} material={built.winMat} position={[h.x, h.y, -WALL_T * 0.45]} />
+              <mesh geometry={built.winCasing} material={built.oakMat} position={[h.x, h.y, 0]} />
+              <mesh geometry={built.sillGeo} material={built.oakMat} position={[h.x, h.y - 0.07, 0.08]} />
             </group>
           ))}
           {w.kind === 'door' && (
             <>
-              <mesh geometry={built.archGeo} material={built.archMat} position={[0, 0, -0.04]} />
-              <mesh geometry={built.doorGlowGeo} material={built.doorGlowMat} position={[0, 0, -WALL_T - 0.6]} scale={[2.2, 1.35, 1]} />
-              <group ref={door} position={[-DOOR.w / 2, 0.01, -0.28]}>
+              <mesh geometry={built.archGeo} material={built.oakMat} position={[0, 0, -0.01]} />
+              <mesh geometry={built.doorGlowGeo} material={built.doorGlowMat} position={[0, DOOR.y0, -WALL_T - 0.6]} scale={[2.2, 1.35, 1]} />
+              <group ref={door} position={[-DOOR.w / 2, DOOR.y0 + 0.01, -0.28]}>
                 <mesh geometry={built.doorGeo} material={built.doorMat} position={[0, 0, -0.045]} />
                 <mesh geometry={built.ringGeo} material={built.iron} position={[DOOR.w - 0.22, 1.05, 0.06]} />
               </group>
@@ -429,6 +478,20 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
         </group>
       ))}
       <mesh geometry={built.roofGeo} material={built.thatchMat} />
+      <mesh geometry={built.porchRoof.g} material={built.thatchMat} />
+      {built.cupWalls.map((w, i) => (
+        <group key={`c${i}`} position={w.pos} rotation={[0, w.yaw, 0]}>
+          <mesh geometry={built.cupWallGeo} material={built.cupWallMat} />
+          <mesh geometry={built.cupPane} material={built.cupWinMat} position={[0, CUP.win.sill, -0.1]} />
+          <mesh geometry={built.cupCasing} material={built.oakMat} />
+        </group>
+      ))}
+      {built.cupPosts.map((c, i) => (
+        <mesh key={`cp${i}`} geometry={built.cupPostGeo} material={built.oakMat} position={c.pos} rotation={[0, c.yaw, 0]} />
+      ))}
+      {built.cupGlow.map((sp, i) => (
+        <primitive key={`cg${i}`} object={sp} />
+      ))}
       <mesh geometry={built.treeGeo} material={built.barkMat} />
       <primitive object={built.canopy} />
       <primitive object={built.bulbPts} />
@@ -438,9 +501,8 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       {built.lampSprites.map((sp, i) => (
         <primitive key={i} object={sp} />
       ))}
-      <mesh geometry={built.dormerGeo} material={built.winMat} position={[0, dormer.y0, dormer.r]} />
       <mesh geometry={built.spillGeo} material={built.spill} rotation-x={-Math.PI / 2} position={[0, 0.04, ap + 1.6]} />
-      {[-1.75, 1.75].map((u) => (
+      {[-1.95, 1.95].map((u) => (
         <mesh key={u} geometry={built.spillGeo} material={built.winSpill} rotation-x={-Math.PI / 2} position={[-u, 0.045, ap + 1.4]} scale={0.55} />
       ))}
       {built.quoins.map((q, i) => (

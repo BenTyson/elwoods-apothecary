@@ -88,6 +88,29 @@ export function nearCottage(x: number, z: number, pad = 0) {
   return Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < 0.9 + pad;
 }
 
+/** Where the carved sign stands: metres back from the door toward the end of the walk, and off to the left. */
+export const SIGN_SPOT = (() => {
+  const back = 8.7,
+    left = 2.1;
+  const dx = PATH_JS(END_Z) - COTTAGE.door.x,
+    dz = END_Z - COTTAGE.door.z;
+  const l = Math.hypot(dx, dz);
+  const bx = dx / l,
+    bz = dz / l;
+  // looking up the path at the door, left is (fz, -fx) with f = -back
+  return { back, left, x: COTTAGE.door.x + bx * back - bz * left, z: COTTAGE.door.z + bz * back + bx * left };
+})();
+/** Near the sign, or in the line of sight to it from the end of the walk. */
+export function nearSign(x: number, z: number, pad = 0) {
+  if (Math.hypot(x - SIGN_SPOT.x, z - SIGN_SPOT.z) < 1.8 + pad) return true;
+  const ax = PATH_JS(END_Z),
+    az = END_Z;
+  const vx = SIGN_SPOT.x - ax,
+    vz = SIGN_SPOT.z - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+  return Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < 1.2 + pad;
+}
+
 /** True where the undergrowth gives way: the fox's run, the jay's stump and the finds on the trail. */
 export function inFoxRun(x: number, z: number, pad = 0) {
   if (nearJayStump(x, z, pad) || nearFind(x, z, pad) || nearCottage(x, z, pad)) return true;
