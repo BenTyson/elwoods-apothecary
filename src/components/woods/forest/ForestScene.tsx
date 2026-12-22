@@ -12,9 +12,9 @@ import { HOLD } from './fauna';
 import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
-import { ClearingPlaces, type ClearingState } from './places3d';
+import { Cottage, type EntryState } from './cottage';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
-import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, nearPlace, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
+import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, nearCottage, COTTAGE, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
 
 export interface ForestProps {
@@ -23,8 +23,8 @@ export interface ForestProps {
   gather?: React.MutableRefObject<{ x: number; y: number; on: number }>;
   /** Where on screen each find along the trail is, for the cards that point them out. */
   finds?: React.MutableRefObject<FindAnchor[]>;
-  /** The places in the clearing: where their cards point, and which one is hovered. */
-  clearing?: React.MutableRefObject<ClearingState>;
+  /** Stepping inside the cottage at the end of the trail. */
+  entry?: React.MutableRefObject<EntryState>;
   winter: boolean;
   quality?: 'high' | 'low';
 }
@@ -44,7 +44,7 @@ export default function ForestCanvas(props: ForestProps) {
   );
 }
 
-function Forest({ progress, gather, finds, clearing, winter, quality = 'high' }: ForestProps) {
+function Forest({ progress, gather, finds, entry, winter, quality = 'high' }: ForestProps) {
   const live = useMemo(() => toLive(palettes.dawn), []);
   const shared = useMemo(() => makeShared(live), [live]);
   const scale = quality === 'low' ? 0.55 : 1;
@@ -55,7 +55,7 @@ function Forest({ progress, gather, finds, clearing, winter, quality = 'high' }:
 
   return (
     <>
-      <Driver live={live} shared={shared} progress={progress} />
+      <Driver live={live} shared={shared} progress={progress} entry={entry} />
       <Precompile />
       <Sky live={live} shared={shared} />
       <Ground live={live} shared={shared} />
@@ -78,7 +78,7 @@ function Forest({ progress, gather, finds, clearing, winter, quality = 'high' }:
       <Fox3D shared={shared} />
       <Jay3D shared={shared} />
       <Finds shared={shared} anchors={finds} />
-      <ClearingPlaces shared={shared} state={clearing} />
+      <Cottage shared={shared} entry={entry} />
       <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
       <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
       <Mist live={live} shared={shared} />
@@ -148,10 +148,12 @@ function Driver({
   live,
   shared,
   progress,
+  entry,
 }: {
   live: LivePalette;
   shared: Shared;
   progress: React.MutableRefObject<number>;
+  entry?: React.MutableRefObject<EntryState>;
 }) {
   const { camera, gl, scene } = useThree();
   const p = useRef(progress.current);
@@ -175,6 +177,17 @@ function Driver({
   const smoothLook = useRef<THREE.Vector3 | null>(null);
   const first = useRef(true);
   const held = useRef<{ ph: number; at: number } | null>(null);
+  // the walk up to the cottage door and through it: from where the trail ends, up the
+  // stepping stones, under the arch, and a step inside into the warm
+  const way = useMemo(() => {
+    const n = new THREE.Vector3(COTTAGE.n.x, 0, COTTAGE.n.z);
+    const door = new THREE.Vector3(COTTAGE.door.x, 0, COTTAGE.door.z);
+    const at = (d: number, y: number) => door.clone().addScaledVector(n, d).setY(y);
+    const start = new THREE.Vector3(PATH_JS(END_Z), 1.7, END_Z);
+    const curve = new THREE.CatmullRomCurve3([start, at(7, 1.68), at(3, 1.64), at(0.9, 1.62), at(-0.7, 1.6)], false, 'centripetal');
+    return { curve, n, lookDoor: at(0, 1.45), lookIn: at(-6, 1.55), pos: new THREE.Vector3(), aim: new THREE.Vector3() };
+  }, []);
+  const entK = useRef(0);
 
   useFrame((state, dt) => {
     const d = Math.min(dt, 0.05);
@@ -234,7 +247,7 @@ function Driver({
     const idle = Math.sin(now * 0.21) * 0.35 + Math.sin(now * 0.13 + 1.7) * 0.2;
     look.current.set(
       PATH_JS(ahead) + sway.current.x * 2.6 + idle * (1 - speed * 0.6),
-      2.5 - sway.current.y * 1.3 + Math.sin(now * 0.31) * 0.1 + (1 - speed) * 0.25,
+      2.5 - sway.current.y * 1.3 + Math.sin(now * 0.31) * 0.1 + (1 - speed) * 0.25 + THREE.MathUtils.smoothstep(t, 0.86, 0.97) * 1.5,
       ahead
     );
     // smooth the gaze direction (not the point) so it never trails behind the walker
@@ -242,6 +255,28 @@ function Driver({
     if (!smoothLook.current) smoothLook.current = look.current.clone();
     smoothLook.current.lerp(look.current, 1 - Math.exp(-d * 3.2));
     look.current.copy(camera.position).add(smoothLook.current);
+
+    // stepping inside: walk the stepping stones up to the door and through it
+    if (entry) {
+      const goIn = entry.current.target > 0.5;
+      entK.current = THREE.MathUtils.clamp(entK.current + (goIn ? d / 4.6 : -d / 2.6), 0, 1);
+      if (process.env.NODE_ENV !== 'production') {
+        // for checking the walk in frame by frame while developing
+        const o = (window as unknown as { __entryK?: number }).__entryK;
+        if (typeof o === 'number') entK.current = o;
+      }
+      entry.current.k = entK.current;
+    }
+    const ek = entK.current;
+    if (ek > 0) {
+      const e = ek * ek * (3 - 2 * ek);
+      way.curve.getPoint(e, way.pos);
+      way.pos.y += Math.sin(e * 40) * 0.025 * Math.sin(Math.PI * e); // footsteps on the stones
+      const w = Math.min(1, ek * 6);
+      camera.position.lerp(way.pos, w);
+      way.aim.copy(way.lookDoor).lerp(way.lookIn, THREE.MathUtils.smoothstep(e, 0.55, 0.95));
+      look.current.lerp(way.aim, w);
+    }
     camera.lookAt(look.current);
 
     // in the clearing, frame all four places: a little wider on a tall phone screen,
@@ -250,7 +285,9 @@ function Driver({
     const aspect = cam.aspect || 1;
     const endFov = aspect < 0.9 ? 84 : aspect > 1.25 ? 50 : 60;
     const into = THREE.MathUtils.smoothstep(t, 0.86, 0.97);
-    const fov = 58 + (endFov - 58) * into;
+    let fov = 58 + (endFov - 58) * into;
+    // walking up to the door, the view narrows back to the eye's
+    fov += ((aspect < 0.9 ? 74 : 56) - fov) * THREE.MathUtils.smoothstep(ek, 0.0, 0.6);
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
@@ -259,7 +296,7 @@ function Driver({
     // lean softly into the bends of the path
     const bend = PATH_JS(z - 14) - 2 * PATH_JS(z - 7) + PATH_JS(z);
     const targetRoll = THREE.MathUtils.clamp(-bend * 0.05, -0.045, 0.045) * (0.35 + speed) + Math.sin(ph * 0.5) * 0.006 * speed;
-    roll.current += (targetRoll - roll.current) * (1 - Math.exp(-d * 2.5));
+    roll.current += (targetRoll * (1 - Math.min(1, ek * 4)) - roll.current) * (1 - Math.exp(-d * 2.5));
     camera.rotateZ(roll.current);
     void gl;
   });
@@ -882,7 +919,7 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
       if (!grass && nearDeer(x, z, 3.2)) continue;
       if (inCreek(x, z, grass ? -0.3 : 1.1)) continue;
       if (!grass && inFoxRun(x, z, 0.5)) continue;
-      if (grass && (nearFind(x, z, 0.1) || nearJayStump(x, z, -0.3) || nearPlace(x, z, -0.4))) continue;
+      if (grass && (nearFind(x, z, 0.1) || nearJayStump(x, z, -0.3) || nearCottage(x, z, -0.4))) continue;
       const s = grass ? 0.28 + r() * 0.45 : (0.7 + r() * 1.1) * (off < 3 ? 0.8 : 1);
       data.set([x, z, s, r()], i * 4);
       i++;

@@ -6,11 +6,11 @@ import { Wordmark } from './Wordmark';
 import { useWoodsTime } from '@/lib/use-woods-time';
 import { useWoods, timeAtDepth } from '@/lib/woods-store';
 import { ambience } from '@/lib/ambience';
-import { outbound } from '@/data/shop/links';
-import { Clearing, type Gather } from './Clearing';
+import { type Gather } from './Emblem';
+import { CottageDoor } from './CottageDoor';
 import { TrailFindLabels } from './TrailFindLabels';
 import type { FindAnchor } from './forest/finds';
-import type { ClearingState } from './forest/places3d';
+import type { EntryState } from './forest/cottage';
 
 const ForestCanvas = dynamic(() => import('./forest/ForestScene'), { ssr: false });
 
@@ -37,7 +37,7 @@ export function Threshold() {
   const progress = useRef(0);
   const gather = useRef<Gather>({ x: 0, y: 0, on: 0 });
   const findAnchors = useRef<FindAnchor[]>([]);
-  const clearingState = useRef<ClearingState>({ anchors: [], hover: -1 });
+  const entry = useRef<EntryState>({ target: 0, k: 0 });
   const beatRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hintRef = useRef<HTMLDivElement>(null);
   const { winter, ready } = useWoodsTime();
@@ -232,7 +232,7 @@ export function Threshold() {
   return (
     <div ref={wrap} className="relative" style={{ height: '1000vh' }}>
       <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#0b1510]">
-        {ready && <ForestCanvas progress={progress} gather={gather} finds={findAnchors} clearing={clearingState} winter={winter} quality={quality} />}
+        {ready && <ForestCanvas progress={progress} gather={gather} finds={findAnchors} entry={entry} winter={winter} quality={quality} />}
 
         {/* atmosphere layers */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(4,8,6,0.55)_100%)]" />
@@ -282,30 +282,12 @@ export function Threshold() {
           </p>
         </Beat>
 
-        {/* The clearing: four places stand in it, and these are their signposts */}
+        {/* The cottage at the end of the trail, and the way in */}
         <div
           ref={(n) => { beatRefs.current.clearing = n; }}
           className={`clearing-ui absolute inset-0 ${clearingOn ? '' : 'pointer-events-none'}`}
         >
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(6,12,9,0.62),rgba(6,12,9,0.1)_34%,transparent_60%,rgba(6,12,9,0.55))]" />
-          <div className="pointer-events-none absolute inset-x-0 top-[5.5rem] flex flex-col items-center px-4 md:top-[6.5rem]">
-            <p className="label-caps text-cream/85 text-shadow-soft">You&rsquo;ve reached the clearing</p>
-            <h2 className="mt-2 text-center font-display text-[2rem] italic leading-tight text-cream text-shadow-strong md:mt-3 md:text-6xl">
-              Where does the trail take you?
-            </h2>
-          </div>
-          <Clearing on={clearingOn} gather={gather} state={clearingState} />
-          <p className="absolute inset-x-0 bottom-7 px-4 text-center text-sm text-cream/85 text-shadow-strong md:bottom-8">
-            Looking for the wardrobe? Our vintage lives on{' '}
-            <a className="text-woods-blue underline decoration-woods-blue/40 underline-offset-4 hover:text-cream" href={outbound.depop.href} target="_blank" rel="noreferrer">
-              Depop
-            </a>{' '}
-            and{' '}
-            <a className="text-woods-blue underline decoration-woods-blue/40 underline-offset-4 hover:text-cream" href={outbound.vinted.href} target="_blank" rel="noreferrer">
-              Vinted
-            </a>
-            .
-          </p>
+          <CottageDoor on={clearingOn} entry={entry} gather={gather} />
         </div>
 
         {/* Scroll hint */}

@@ -58,31 +58,39 @@ const carve = hiddenDetail.carving;
 export const CARVING_TREE = carve.enabled ? { x: PATH_JS(carve.z) + carve.side * 2.05, z: carve.z, radius: 0.22, height: 24, side: carve.side } : null;
 
 /**
- * The four places in the clearing at the end of the trail, laid out as you see them from
- * where the walk stops: an angle off straight ahead (degrees, + is right) and a distance.
- * Order follows places.ts: tea, crystals, apothecary, roots.
+ * The cottage at the end of the trail. Six-sided, one wall for each room inside, with its
+ * door on the trail, facing back down it toward you. `R` is the distance from its centre
+ * to each corner (also the length of each wall), `H` the height of the walls.
  */
-export const PLACE_SPOTS = (
-  [
-    { key: 'tea', angle: -16, dist: 9.5, r: 2.2 },
-    { key: 'crystals', angle: -3, dist: 13.5, r: 3.2 },
-    { key: 'apothecary', angle: 8.5, dist: 8.8, r: 1.9 },
-    { key: 'roots', angle: 19, dist: 13, r: 2.6 },
-  ] as const
-).map((s) => {
-  // measured from where you are looking at the end of the walk, down the trail
-  const z0 = END_Z;
-  const head = Math.atan2(PATH_JS(z0 - 10) - PATH_JS(z0), 10);
-  const a = head + (s.angle * Math.PI) / 180;
-  return { ...s, x: PATH_JS(z0) + Math.sin(a) * s.dist, z: z0 - Math.cos(a) * s.dist };
-});
-export function nearPlace(x: number, z: number, pad = 0) {
-  return PLACE_SPOTS.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + pad);
+export const COTTAGE = (() => {
+  const R = 5.6,
+    H = 3.2;
+  const apothem = R * Math.cos(Math.PI / 6);
+  const doorZ = -163.5;
+  const door = { x: PATH_JS(doorZ), z: doorZ };
+  const cam = { x: PATH_JS(END_Z), z: END_Z };
+  // the front faces the end of the walk
+  const yaw = Math.atan2(cam.x - door.x, cam.z - door.z);
+  const n = { x: Math.sin(yaw), z: Math.cos(yaw) }; // out of the front wall
+  return { R, H, apothem, door, yaw, n, x: door.x - n.x * apothem, z: door.z - n.z * apothem };
+})();
+/** Inside the cottage's footprint (and the stepping stones up to its door). */
+export function nearCottage(x: number, z: number, pad = 0) {
+  if (Math.hypot(x - COTTAGE.x, z - COTTAGE.z) < COTTAGE.R + 1.2 + pad) return true;
+  // the stepping stones from the end of the walk to the door
+  const ax = COTTAGE.door.x,
+    az = COTTAGE.door.z,
+    bx = PATH_JS(END_Z),
+    bz = END_Z;
+  const vx = bx - ax,
+    vz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+  return Math.hypot(x - (ax + vx * t), z - (az + vz * t)) < 0.9 + pad;
 }
 
 /** True where the undergrowth gives way: the fox's run, the jay's stump and the finds on the trail. */
 export function inFoxRun(x: number, z: number, pad = 0) {
-  if (nearJayStump(x, z, pad) || nearFind(x, z, pad) || nearPlace(x, z, pad)) return true;
+  if (nearJayStump(x, z, pad) || nearFind(x, z, pad) || nearCottage(x, z, pad)) return true;
   // the run itself, plus a low sightline back toward the walker
   const dz = z - FOX_RUN.z;
   return dz > -0.9 - pad && dz < 4.5 + pad && Math.abs(x - PATH_JS(z)) < FOX_RUN.half + 1.5 - Math.max(0, dz) * 0.6;

@@ -6,7 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import type { LivePalette } from './palettes';
-import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, inFoxRun, nearPlace, trunkLayout, type Shared } from './layout';
+import { CLEARING, DEER_SPOTS, depthAt, inClearing, inCreek, inFoxRun, nearCottage, trunkLayout, type Shared } from './layout';
 export { nearDeer } from './layout';
 import { FLOWER_KINDS, makeDeerTexture, makeFlowerTexture, rng } from './textures';
 
@@ -154,7 +154,7 @@ export function Flowers({ live, shared, count }: { live: LivePalette; shared: Sh
         const off = 0.95 + Math.pow(r(), 1.7) * 18;
         x = PATH_JS(z) + side * off;
       }
-      if (inCreek(x, z, 0.3) || nearPlace(x, z, 0.2)) continue;
+      if (inCreek(x, z, 0.3) || nearCottage(x, z, 0.2)) continue;
       // drifts: flowers grow in clumps of one kind
       const kind = Math.floor(((Math.sin(x * 0.21) + Math.sin(z * 0.17 + 1.3)) * 0.25 + 0.5) * FLOWER_KINDS + (Math.sin(z * 0.031) * 0.5 + 0.5) * 5 + r() * 1.4) % FLOWER_KINDS;
       const s = (0.38 + r() * 0.42) * (0.85 + 0.5 * depthAt(z));
