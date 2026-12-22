@@ -37,7 +37,7 @@ export function Threshold() {
   const progress = useRef(0);
   const gather = useRef<Gather>({ x: 0, y: 0, on: 0 });
   const findAnchors = useRef<FindAnchor[]>([]);
-  const entry = useRef<EntryState>({ target: 0, k: 0 });
+  const entry = useRef<EntryState>({ target: 0, k: 0, view: -1 });
   const beatRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hintRef = useRef<HTMLDivElement>(null);
   const { winter, ready } = useWoodsTime();

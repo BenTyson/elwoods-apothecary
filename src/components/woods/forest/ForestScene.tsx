@@ -13,6 +13,7 @@ import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
 import { Cottage, type EntryState } from './cottage';
+import { AP, FLOOR, IN_AP, toWorld } from './cottage-kit';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
 import { START_Z, END_Z, CLEARING, makeShared, inClearing, inCreek, inFoxRun, nearFind, nearJayStump, nearCottage, nearSign, COTTAGE, trunkLayout, branchLayout, depthAt, type Shared } from './layout';
 export { START_Z, END_Z };
@@ -144,6 +145,15 @@ function Precompile() {
 /* Camera + palette driver                                                   */
 /* ------------------------------------------------------------------------ */
 
+/** Inside the cottage: how far in from the door you stand at first, your eye's height, and how high you look. */
+const INSIDE = { door: 0.85, eye: FLOOR + 1.52, lookUp: FLOOR + 2.15 };
+function angDiff(a: number, b: number) {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
 function Driver({
   live,
   shared,
@@ -184,10 +194,14 @@ function Driver({
     const door = new THREE.Vector3(COTTAGE.door.x, 0, COTTAGE.door.z);
     const at = (d: number, y: number) => door.clone().addScaledVector(n, d).setY(y);
     const start = new THREE.Vector3(PATH_JS(END_Z), 1.7, END_Z);
-    const curve = new THREE.CatmullRomCurve3([start, at(7, 1.68), at(3, 1.64), at(0.9, 1.62), at(-0.7, 1.6)], false, 'centripetal');
-    return { curve, n, lookDoor: at(0, 1.45), lookIn: at(-6, 1.55), pos: new THREE.Vector3(), aim: new THREE.Vector3() };
+    const curve = new THREE.CatmullRomCurve3([start, at(7, 1.68), at(3, 1.7), at(0.9, 1.74), at(-INSIDE.door, INSIDE.eye)], false, 'centripetal');
+    return { curve, n, lookDoor: at(0, 1.5), lookIn: at(-6, INSIDE.lookUp), pos: new THREE.Vector3(), aim: new THREE.Vector3() };
   }, []);
   const entK = useRef(0);
+  const roomFovRef = useRef(58);
+  // inside, the camera goes round the tree: where it is and where it looks, each as an angle
+  // and distance from the trunk (in the cottage's own terms) and a height
+  const room = useRef({ a: Math.PI / 2, r: AP - INSIDE.door, y: INSIDE.eye, la: -Math.PI / 2, lr: 1.15, ly: INSIDE.lookUp });
 
   useFrame((state, dt) => {
     const d = Math.min(dt, 0.05);
@@ -267,6 +281,11 @@ function Driver({
       }
       entry.current.k = entK.current;
     }
+    // inside, the camera stays at the door until it has come back from whichever wall it was at
+    const R0 = room.current;
+    const atDoor = Math.abs(angDiff(R0.a, Math.PI / 2)) < 0.12 && Math.abs(R0.r - (AP - INSIDE.door)) < 0.15 && Math.abs(angDiff(R0.la, -Math.PI / 2)) < 0.12;
+    if (entry && entry.current.target < 0.5 && !atDoor) entK.current = 1;
+    if (entry) entry.current.k = entK.current;
     const ek = entK.current;
     if (ek > 0) {
       const e = ek * ek * (3 - 2 * ek);
@@ -277,6 +296,43 @@ function Driver({
       way.aim.copy(way.lookDoor).lerp(way.lookIn, THREE.MathUtils.smoothstep(e, 0.55, 0.95));
       look.current.lerp(way.aim, w);
     }
+    if (ek >= 1 && entry) {
+      // in the room: turn to the wall chosen, round the tree
+      const v = entry.current.view;
+      const phone = ((camera as THREE.PerspectiveCamera).aspect || 1) < 0.9;
+      const T =
+        v < 0 || entry.current.target < 0.5
+          ? phone && entry.current.target > 0.5
+            ? // on a narrow screen the trunk would fill it: look past it, toward the apothecary and the crystals
+              { a: Math.PI / 2 + 0.12, r: AP - INSIDE.door + 0.15, y: INSIDE.eye, la: -Math.PI / 2 + 0.62, lr: 2.9, ly: INSIDE.lookUp - 0.2 }
+            : { a: Math.PI / 2, r: AP - INSIDE.door, y: INSIDE.eye, la: -Math.PI / 2, lr: 1.15, ly: INSIDE.lookUp }
+          : (() => {
+              const m = ((v + 0.5) * Math.PI) / 3;
+              return { a: m, r: phone ? 1.5 : 1.62, y: FLOOR + 1.52, la: m, lr: IN_AP, ly: FLOOR + (phone ? 1.5 : 1.66) };
+            })();
+      // (heading out, a little quicker: the door's waiting)
+      let f = 1 - Math.exp(-d * (entry.current.target < 0.5 ? 3.4 : 2.4));
+      if (process.env.NODE_ENV !== 'production' && (window as unknown as { __roomSnap?: boolean }).__roomSnap) f = 1;
+      R0.a += angDiff(T.a, R0.a) * f;
+      R0.la += angDiff(T.la, R0.la) * f;
+      R0.r += (T.r - R0.r) * f;
+      R0.y += (T.y - R0.y) * f;
+      R0.lr += (T.lr - R0.lr) * f;
+      R0.ly += (T.ly - R0.ly) * f;
+      // the camera keeps clear of the trunk as it goes round
+      const rr = Math.max(R0.r, 1.46);
+      const cp = toWorld(Math.cos(R0.a) * rr, R0.y + Math.sin(now * 0.6) * 0.01, Math.sin(R0.a) * rr);
+      camera.position.copy(cp);
+      const lp = toWorld(Math.cos(R0.la) * R0.lr, R0.ly, Math.sin(R0.la) * R0.lr);
+      // a little look about with the pointer
+      look.current.copy(lp).add(new THREE.Vector3(0, -sway.current.y * 0.25, 0));
+      camera.lookAt(look.current);
+      const side = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      look.current.addScaledVector(side, sway.current.x * 0.35);
+    } else {
+      // outside (and on the way in), the room waits at the door
+      Object.assign(R0, { a: Math.PI / 2, r: AP - INSIDE.door, y: INSIDE.eye, la: -Math.PI / 2, lr: 1.15, ly: INSIDE.lookUp });
+    }
     camera.lookAt(look.current);
 
     // in the clearing, frame all four places: a little wider on a tall phone screen,
@@ -286,8 +342,16 @@ function Driver({
     const endFov = aspect < 0.9 ? 84 : aspect > 1.25 ? 50 : 60;
     const into = THREE.MathUtils.smoothstep(t, 0.86, 0.97);
     let fov = 58 + (endFov - 58) * into;
-    // walking up to the door, the view narrows back to the eye's
+    // walking up to the door, the view narrows back to the eye's; inside, it opens a little
     fov += ((aspect < 0.9 ? 74 : 56) - fov) * THREE.MathUtils.smoothstep(ek, 0.0, 0.6);
+    if (entry) {
+      const inV = entry.current.view;
+      const roomFov = inV < 0 ? (aspect < 0.9 ? 82 : 64) : aspect < 0.9 ? 80 : 62;
+      fov += (roomFov - fov) * THREE.MathUtils.smoothstep(ek, 0.8, 1.0);
+      roomFovRef.current += (fov - roomFovRef.current) * (1 - Math.exp(-d * 2.5));
+      if (ek >= 1) fov = roomFovRef.current;
+      else roomFovRef.current = fov;
+    }
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();

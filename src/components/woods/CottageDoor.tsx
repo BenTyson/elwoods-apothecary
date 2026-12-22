@@ -3,7 +3,8 @@
 // The end of the trail: the cottage, and the way in. Outside, a word and a lantern-lit
 // "Step inside"; the walk up to the door and through it happens in the forest scene
 // (Driver in forest/ForestScene.tsx), and as you pass through, warm light fills the view.
-// Inside, for now, a simple room list stands in for the cottage's six walls.
+// Inside, the room is the scene: you stand by the door looking at the old tree, and turn
+// to any of the six walls round it (tap, swipe, drag or the arrow keys); each opens its section.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { outbound } from '@/data/shop/links';
@@ -11,13 +12,14 @@ import type { EntryState } from './forest/cottage';
 import { Emblem, type Gather } from './Emblem';
 import { Wordmark } from './Wordmark';
 
-const rooms = [
-  { key: 'apothecary', name: 'Apothecary', line: 'Remedies, tinctures and the old ways', href: '/browse' },
-  { key: 'tea', name: 'Teas', line: 'Small-batch blends, steeped slowly', href: '/tea' },
-  { key: 'crystals', name: 'Crystals', line: 'Stones older than stories', href: '/crystals' },
-  { key: 'roots', name: 'Herbarium', line: 'The Wood Wide Web: every plant, every root', href: '/roots' },
-  { key: 'plants', name: 'Plants', line: 'Living green things, coming soon', href: null },
-  { key: 'clothes', name: 'Vintage', line: 'Our wardrobe lives on Depop and Vinted', href: null },
+/** The six walls round the old tree, in the cottage's own order (wall 0 to 5, turning right). */
+const walls = [
+  { key: 'plants', name: 'Plants', line: 'Living green things, potted and hung in the window light. Coming soon.', href: null, cta: '' },
+  { key: 'clothes', name: 'Vintage', line: 'Our wardrobe, rail and trunk, lives on Depop and Vinted.', href: null, cta: '' },
+  { key: 'tea', name: 'Teas', line: 'Small-batch blends, kept in tins by the hearth and steeped slowly.', href: '/tea', cta: 'Browse our teas' },
+  { key: 'roots', name: 'Herbarium', line: 'Pressed specimens and the Wood Wide Web: every plant, every root.', href: '/roots', cta: 'Walk the Wood Wide Web' },
+  { key: 'apothecary', name: 'Apothecary', line: 'A hundred little drawers of remedies, tinctures and the old ways.', href: '/browse', cta: 'Open the apothecary' },
+  { key: 'crystals', name: 'Crystals', line: 'Stones older than stories, in cabinets that catch the candlelight.', href: '/crystals', cta: 'See the crystals' },
 ] as const;
 
 export function CottageDoor({
@@ -33,11 +35,18 @@ export function CottageDoor({
   const outside = useRef<HTMLDivElement>(null);
   const [going, setGoing] = useState(false);
   const [inside, setInside] = useState(false);
+  const [view, setView] = useState(-1);
+  const turn = (v: number) => {
+    entry.current.view = v;
+    setView(v);
+  };
 
   // leaving the end of the trail (scrolling back up) takes you back outside
   useEffect(() => {
     if (!on) {
       entry.current.target = 0;
+      entry.current.view = -1;
+      setView(-1);
       setGoing(false);
     }
   }, [on, entry]);
@@ -51,7 +60,8 @@ export function CottageDoor({
         const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
         return t * t * (3 - 2 * t);
       };
-      if (warm.current) warm.current.style.opacity = String(s(0.72, 0.97, k));
+      // a warm flash as you pass the door, which clears to show the room
+      if (warm.current) warm.current.style.opacity = String(s(0.7, 0.88, k) * (1 - s(0.9, 1.0, k)) * 0.9);
       if (outside.current) outside.current.style.opacity = String(1 - s(0.0, 0.18, k));
       const nowIn = k > 0.985;
       setInside((prev) => (prev !== nowIn ? nowIn : prev));
@@ -67,8 +77,45 @@ export function CottageDoor({
   };
   const goOut = () => {
     entry.current.target = 0;
+    turn(-1);
     setGoing(false);
   };
+  const step = (dir: number) => turn(((view < 0 ? 4 : view) + (view < 0 ? (dir > 0 ? 1 : -1) : dir) + 6) % 6);
+
+  // inside: arrows turn, Escape steps back
+  useEffect(() => {
+    if (!inside) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'Escape') (view < 0 ? goOut : () => turn(-1))();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // inside: tap a wall to turn to it, or drag / swipe to turn round the tree
+  const press = useRef<{ x: number; y: number; t: number } | null>(null);
+  const down = (e: React.PointerEvent) => (press.current = { x: e.clientX, y: e.clientY, t: performance.now() });
+  const up = (e: React.PointerEvent) => {
+    const p = press.current;
+    press.current = null;
+    if (!p) return;
+    const dx = e.clientX - p.x,
+      dy = e.clientY - p.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return step(dx < 0 ? 1 : -1);
+    if (Math.hypot(dx, dy) < 8 && entry.current.pick) {
+      const hit = entry.current.pick((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+      if (hit >= 0 && hit !== view) turn(hit);
+    }
+  };
+  const W = view >= 0 ? walls[view] : null;
+  useEffect(() => {
+    // for checking each wall while developing
+    if (process.env.NODE_ENV !== 'production') (window as unknown as { __turn?: (v: number) => void }).__turn = turn;
+  });
   // the fireflies drift to the lantern you are reaching for
   const callFireflies = (e: React.PointerEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -124,48 +171,87 @@ export function CottageDoor({
       {/* passing through the door: the warm inside fills the view */}
       <div ref={warm} className="warm-light" />
 
-      {/* for now, the inside is a list of rooms (one for each wall around the old tree) */}
-      <div className={`inside-panel absolute inset-0 flex flex-col items-center justify-center px-4 ${inside ? 'is-in' : 'pointer-events-none'}`} aria-hidden={!inside}>
-        <p className="label-caps text-[#5a3315]">Come in, warm your hands</p>
-        <h2 className="mt-2 text-center font-display text-[2.1rem] italic leading-tight text-[#2e1a0a] md:text-6xl">Every wall holds something.</h2>
-        <div className="mt-7 grid w-full max-w-4xl grid-cols-3 gap-2.5 md:mt-10 md:gap-5">
-          {rooms.map((r, i) => {
-            const body = (
-              <>
-                <RoomMark kind={r.key} />
-                <span className="room-name">{r.name}</span>
-                <span className="room-line">{r.line}</span>
-              </>
-            );
-            const style = { ['--i' as string]: i } as React.CSSProperties;
-            if (r.key === 'clothes')
-              return (
-                <a key={r.key} href={outbound.depop.href} target="_blank" rel="noreferrer" className="room-card" style={style} tabIndex={inside ? 0 : -1}>
-                  {body}
-                </a>
-              );
-            if (!r.href)
-              return (
-                <div key={r.key} className="room-card" style={style}>
-                  {body}
+      {/* inside: the room is the scene itself; this is only what you need to find your way round it */}
+      <div className={`inside-ui absolute inset-0 ${inside ? 'is-in' : 'pointer-events-none'}`} aria-hidden={!inside}>
+        <div className="absolute inset-0" onPointerDown={down} onPointerUp={up} style={{ touchAction: 'pan-y' }} />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(20,10,4,0.5),transparent_26%,transparent_62%,rgba(20,10,4,0.72))]" />
+
+        {!W && (
+          <div className="pointer-events-none absolute inset-x-0 top-[5.2rem] flex flex-col items-center px-4 text-center md:top-[6rem]">
+            <p className="inside-fade label-caps text-[#f3d9a8]/90 text-shadow-soft">Come in, warm your hands</p>
+            <h2 className="inside-fade d1 mt-2 font-display text-[2rem] italic leading-tight text-[#fbeedb] text-shadow-strong md:text-6xl">Every wall holds something.</h2>
+          </div>
+        )}
+
+        {W ? (
+          <>
+            <button type="button" className="turn-btn left-2 md:left-6" aria-label={`Turn to ${walls[(view + 5) % 6].name}`} onClick={() => step(-1)} tabIndex={inside ? 0 : -1}>
+              <span aria-hidden>&lsaquo;</span>
+              <small>{walls[(view + 5) % 6].name}</small>
+            </button>
+            <button type="button" className="turn-btn right-2 md:right-6" aria-label={`Turn to ${walls[(view + 1) % 6].name}`} onClick={() => step(1)} tabIndex={inside ? 0 : -1}>
+              <span aria-hidden>&rsaquo;</span>
+              <small>{walls[(view + 1) % 6].name}</small>
+            </button>
+            <div key={`p${view}`} className="inside-fade d2 absolute inset-x-3 bottom-4 mx-auto flex max-w-3xl flex-col items-center gap-2 md:bottom-7">
+              <div className="wall-card w-full">
+                <div className="flex flex-col items-center md:flex-1 md:items-start">
+                  <div className="flex items-center gap-2.5">
+                    <RoomMark kind={W.key} />
+                    <h2 className="font-display text-[1.7rem] italic leading-none text-[#fbeedb] md:text-[2rem]">{W.name}</h2>
+                  </div>
+                  <p className="wall-line">{W.line}</p>
                 </div>
-              );
-            return (
-              <Link key={r.key} href={r.href} className="room-card" style={style} tabIndex={inside ? 0 : -1}>
-                {body}
-              </Link>
-            );
-          })}
-        </div>
-        <button type="button" onClick={goOut} className="mt-8 label-caps rounded-full px-5 py-3 text-[#4a2a10] hover:text-[#1e1006]" tabIndex={inside ? 0 : -1}>
-          &larr; Step back outside
-        </button>
+                <div className="mt-3 flex shrink-0 flex-wrap items-center justify-center gap-2.5 md:mt-0">
+                  {W.key === 'clothes' ? (
+                    <>
+                      <a className="wall-go" href={outbound.depop.href} target="_blank" rel="noreferrer" tabIndex={inside ? 0 : -1}>
+                        Our Depop
+                      </a>
+                      <a className="wall-go" href={outbound.vinted.href} target="_blank" rel="noreferrer" tabIndex={inside ? 0 : -1}>
+                        Our Vinted
+                      </a>
+                    </>
+                  ) : W.href ? (
+                    <Link className="wall-go" href={W.href} tabIndex={inside ? 0 : -1}>
+                      {W.cta}
+                    </Link>
+                  ) : (
+                    <span className="wall-soon">Growing soon</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-center gap-6">
+                <button type="button" className="wall-back text-shadow-strong" onClick={() => turn(-1)} tabIndex={inside ? 0 : -1}>
+                  Back to the tree
+                </button>
+                <button type="button" className="wall-back text-shadow-strong" onClick={goOut} tabIndex={inside ? 0 : -1}>
+                  Step outside
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="inside-fade d2 absolute inset-x-0 bottom-6 flex flex-col items-center gap-4 px-3 md:bottom-10">
+            <p className="text-center text-sm text-[#f6e6cc]/85 text-shadow-strong">Tap a wall, or turn round the tree.</p>
+            <div className="flex max-w-3xl flex-wrap justify-center gap-2">
+              {walls.map((w, i) => (
+                <button key={w.key} type="button" className="wall-chip" onClick={() => turn(i)} tabIndex={inside ? 0 : -1}>
+                  {w.name}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={goOut} className="wall-back" tabIndex={inside ? 0 : -1}>
+              &larr; Step back outside
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function RoomMark({ kind }: { kind: (typeof rooms)[number]['key'] }) {
+function RoomMark({ kind }: { kind: (typeof walls)[number]['key'] }) {
   if (kind === 'tea' || kind === 'crystals' || kind === 'apothecary' || kind === 'roots') return <Emblem kind={kind} />;
   const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   return (

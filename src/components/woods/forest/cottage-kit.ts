@@ -2,8 +2,20 @@
 import * as THREE from 'three';
 import { COTTAGE } from './layout';
 
-/** The lantern positions and the door's openness, shared by the cottage's lit materials. */
-export type Lamps = { uLampA: { value: THREE.Vector3 }; uLampB: { value: THREE.Vector3 }; uDoor: { value: number }; uWash: { value: THREE.Vector3 } };
+/** The lantern positions and the door's openness, shared by the cottage's lit materials; and
+ *  inside, the room's lights (position and strength, and colour) and the cottage's footprint. */
+export type Lamps = {
+  uLampA: { value: THREE.Vector3 };
+  uLampB: { value: THREE.Vector3 };
+  uDoor: { value: number };
+  uWash: { value: THREE.Vector3 };
+  uIL: { value: THREE.Vector4[] };
+  uILc: { value: THREE.Vector3[] };
+  uHex: { value: THREE.Vector4 };
+  uHex2: { value: THREE.Vector4 };
+};
+/** How many lights there are inside. */
+export const ROOM_LIGHTS = 8;
 
 export const { R, H } = COTTAGE;
 export const AP = COTTAGE.apothem;
@@ -54,6 +66,11 @@ export const PORCH = {
 /** Shingle exposure, the rows on every roof. */
 export const EXPO = 0.2;
 export const WARM = new THREE.Color(1.0, 0.7, 0.38);
+/** The floor inside, level with the door's sill; and the walls' inner faces. */
+export const FLOOR = DOOR.y0;
+export const IN_AP = AP - WALL_T;
+/** The ceiling: boarded, rising from the tops of the walls to the foot of the cupola. */
+export const CEIL = { ap0: IN_AP, y0: H, ap1: CUP.ap - 0.18, y1: CUP.y0 - 0.05 };
 
 /** World position from cottage-local coordinates (local +z out through the front door). */
 const _c = Math.cos(COTTAGE.yaw),
@@ -368,6 +385,22 @@ export function porchRoofGeometry() {
     });
   }
   return { g: m.build(), back, ridgeY };
+}
+
+/** Wall i from inside: x from your left to your right as you face it, y up from the floor,
+ *  d out from its face into the room. Also the turn that faces a thing (its +z) into the room. */
+export function inWall(i: number, x: number, y: number, d = 0) {
+  const { n } = wallFrame(i);
+  const right = new THREE.Vector3(-n.z, 0, n.x);
+  return n
+    .clone()
+    .multiplyScalar(IN_AP - d)
+    .addScaledVector(right, x)
+    .setY(FLOOR + y);
+}
+export function inYaw(i: number) {
+  const { n } = wallFrame(i);
+  return Math.atan2(-n.x, -n.z);
 }
 
 /** A point on the wall: wall i, u along it (left to right seen from outside), v up, off out from its face. */

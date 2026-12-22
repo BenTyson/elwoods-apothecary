@@ -9,24 +9,29 @@
 // When the visitor steps inside, the door swings open on warm light (see Driver in
 // ForestScene for the walk up to it).
 
-import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { common, PATH_JS } from './glsl';
 import { COTTAGE, END_Z, type Shared } from './layout';
 import { rng } from './textures';
 import { glowMaterial, stoneGeometry, stoneMaterial } from './finds';
-import { AP, CUP, DOOR, PORCH, H, R, WALL_T, WARM, WIN, archPath, casingGeometry, merge, panelGeometry, porchRoofGeometry, roofGeometry, toWorld, tube, wallFrame, wallGeometry, type Hole } from './cottage-kit';
+import { AP, CUP, DOOR, FLOOR, IN_AP, PORCH, H, R, WALL_T, WARM, WIN, archPath, casingGeometry, merge, panelGeometry, porchRoofGeometry, roofGeometry, toWorld, tube, wallFrame, wallGeometry, type Hole } from './cottage-kit';
 import { barkMaterial, canopyMaterial, doorMaterial, emissive, glowSprite, thatchMaterial, wallMaterial, windowMaterial } from './cottage-materials';
 import { greeneryMaterial, growGreenery } from './cottage-vines';
 import { buildProps, lantern, logMaterial, smokeMaterial } from './cottage-props';
 import { SIGN, makeSign } from './cottage-sign';
+import { buildInterior } from './cottage-interior';
 
 export interface EntryState {
   /** 1 to go in, 0 to stay (or come back) outside. */
   target: number;
   /** How far along the way in: 0 at the end of the walk, 1 through the door. */
   k: number;
+  /** Inside: -1 standing by the door looking at the tree, or the wall (0..5) you have turned to. */
+  view: number;
+  /** Which wall (0..5) is under a point on the screen, or -1. */
+  pick?: (x: number, y: number) => number;
 }
 /* ------------------------------------------------------------------------ */
 
@@ -39,7 +44,28 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       uLampB: { value: new THREE.Vector3() },
       uDoor: { value: 0 },
       uWash: { value: toWorld(0, 2.6, COTTAGE.apothem + 5.5) },
+      uIL: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -50, 0, 0)) },
+      uILc: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+      uHex: { value: new THREE.Vector4() },
+      uHex2: { value: new THREE.Vector4() },
     };
+    // the cottage's footprint, for telling inside from out: three wall normals and its centre
+    {
+      const nw = (i: number) => {
+        const { n } = wallFrame(i);
+        return toWorld(n.x, 0, n.z).sub(toWorld(0, 0, 0));
+      };
+      const [a, b, c] = [nw(0), nw(1), nw(2)];
+      lamps.uHex.value.set(a.x, a.z, b.x, b.z);
+      lamps.uHex2.value.set(c.x, c.z, COTTAGE.x, COTTAGE.z);
+    }
+    // the room inside, and its lights
+    const room = buildInterior(shared, lamps, rng(77));
+    room.lights.forEach((L, i) => {
+      const w = toWorld(L.p.x, L.p.y, L.p.z);
+      lamps.uIL.value[i].set(w.x, w.y, w.z, L.w);
+      lamps.uILc.value[i].set(L.c.r, L.c.g, L.c.b);
+    });
     const wallMat = wallMaterial(shared, lamps);
     const winMat = windowMaterial(shared);
     // walls: 1 is the front (door); the back (4) is blank; 2 carries the chimney
@@ -238,6 +264,19 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
         seeds.push(r());
       }
     }
+    // and inside, wound round the trunk
+    {
+      const trunkCurve = new THREE.CatmullRomCurve3(trunkPts);
+      for (let k = 0; k < 70; k++) {
+        const t = k / 70;
+        const y = 1.0 + t * 2.1;
+        const c = trunkCurve.getPoint((y + 0.3) / (trunkPts[trunkPts.length - 1].y + 0.3));
+        const a = t * Math.PI * 2 * 3.2;
+        const rad = 1.12 - t * 0.08;
+        bulbs.push(c.x + Math.cos(a) * rad, y + Math.sin(t * 40) * 0.03, c.z + Math.sin(a) * rad);
+        seeds.push(r());
+      }
+    }
     const bulbGeo = new THREE.BufferGeometry();
     bulbGeo.setAttribute('position', new THREE.Float32BufferAttribute(bulbs, 3));
     bulbGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 1));
@@ -406,6 +445,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
       lampSprites,
       sign,
       winCasing,
+      room,
       cupWallGeo,
       cupPane,
       cupCasing,
@@ -434,13 +474,57 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
   }, [shared]);
 
   const tmp = useMemo(() => new THREE.Vector3(), []);
+  // inside: the sums for telling which wall is under the pointer
+  const seeing = useMemo(() => {
+    const c = Math.cos(COTTAGE.yaw),
+      s = Math.sin(COTTAGE.yaw);
+    const toLocal = (v: THREE.Vector3, dir = false) => {
+      const dx = v.x - (dir ? 0 : COTTAGE.x),
+        dz = v.z - (dir ? 0 : COTTAGE.z);
+      return new THREE.Vector3(dx * c - dz * s, v.y, dx * s + dz * c);
+    };
+    return { toLocal, ray: new THREE.Raycaster(), half: IN_AP * Math.tan(Math.PI / 6) };
+  }, []);
   const placed = useRef<boolean | null>(null);
+  // inside: which wall is under a point on the screen
+  const cam = useThree((st) => st.camera);
+  useEffect(() => {
+    if (!entry) return;
+    entry.current.pick = (x: number, y: number) => {
+      seeing.ray.setFromCamera(new THREE.Vector2(x, y), cam);
+      const o = seeing.toLocal(seeing.ray.ray.origin);
+      const d = seeing.toLocal(seeing.ray.ray.direction, true);
+      // the trunk stands in the way of anything behind it
+      const a = d.x * d.x + d.z * d.z,
+        bq = 2 * (o.x * d.x + o.z * d.z),
+        cq = o.x * o.x + o.z * o.z - 1.0;
+      const disc = bq * bq - 4 * a * cq;
+      const tTrunk = disc > 0 ? (-bq - Math.sqrt(disc)) / (2 * a) : Infinity;
+      let best = -1,
+        bestT = Infinity;
+      for (let i = 0; i < 6; i++) {
+        const { n } = wallFrame(i);
+        const dn = d.x * n.x + d.z * n.z;
+        if (dn <= 0) continue;
+        const t = (IN_AP - (o.x * n.x + o.z * n.z)) / dn;
+        if (t <= 0 || t > bestT) continue;
+        const px = o.x + d.x * t,
+          pz = o.z + d.z * t,
+          py = o.y + d.y * t;
+        const along = px * -n.z + pz * n.x;
+        if (Math.abs(along) > seeing.half || py < FLOOR || py > H + 0.6) continue;
+        best = i;
+        bestT = t;
+      }
+      return bestT < tTrunk ? best : -1;
+    };
+  }, [entry, cam, seeing]);
+
   useFrame(({ camera, size, gl, clock }) => {
     const k = entry?.current.k ?? 0;
     // the door swings in as you reach it
     const open = THREE.MathUtils.smoothstep(k, 0.32, 0.62);
     if (door.current) door.current.rotation.y = open * 1.75;
-    built.doorGlowMat.uniforms.uOpen.value = open;
     built.spill.uniforms.uBoost.value = 0.25 + open * 1.4;
     (built.bulbPts.material as THREE.ShaderMaterial).uniforms.uPx.value = size.height * gl.getPixelRatio() / Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360) * 0.5;
     // smoke plumes turn to face you
@@ -483,7 +567,6 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
           {w.kind === 'door' && (
             <>
               <mesh geometry={built.archGeo} material={built.oakMat} position={[0, 0, -0.01]} />
-              <mesh geometry={built.doorGlowGeo} material={built.doorGlowMat} position={[0, DOOR.y0, -WALL_T - 0.6]} scale={[2.2, 1.35, 1]} />
               <group ref={door} position={[-DOOR.w / 2, DOOR.y0 + 0.01, -0.28]}>
                 <mesh geometry={built.doorGeo} material={built.doorMat} position={[0, 0, -0.045]} />
                 <mesh geometry={built.ringGeo} material={built.iron} position={[DOOR.w - 0.22, 1.05, 0.06]} />
@@ -492,6 +575,7 @@ export function Cottage({ shared, entry }: { shared: Shared; entry?: React.Mutab
           )}
         </group>
       ))}
+      <primitive object={built.room.group} />
       <mesh geometry={built.roofGeo} material={built.thatchMat} />
       <mesh geometry={built.porchRoof.g} material={built.thatchMat} />
       {built.cupWalls.map((w, i) => (

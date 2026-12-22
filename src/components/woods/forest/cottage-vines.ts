@@ -80,11 +80,11 @@ export function greeneryMaterial(shared: Shared, lamps: Lamps) {
         vec3 base = vC * shade * (0.8 + 0.3 * smoothstep(-0.2, 0.0, shape));
         float flower = step(1.5, k) * step(k, 4.5);
         float lam = max(dot(N, uSunDir), 0.0) * 0.7 + 0.3;
-        vec3 col = base * (uAmbient * 1.3 + 0.12 + flower * 0.08) + base * uSunColor * lam * 0.35;
+        vec3 col = (base * (uAmbient * 1.3 + 0.12 + flower * 0.08) + base * uSunColor * lam * 0.35) * skyK(vWorld);
         col += base * lampLight(vWorld, N);
         // pale flowers glow a little in the moonlight
         col += base * flower * vec3(0.25, 0.27, 0.38) * uMagic * 0.35;
-        col = mix(col, vec3(0.9, 0.93, 0.97) * (uAmbient + 0.35), uWinter * step(0.6, N.y) * 0.45 * (1.0 - flower));
+        col = mix(col, vec3(0.9, 0.93, 0.97) * (uAmbient + 0.35), uWinter * step(0.6, N.y) * 0.45 * (1.0 - flower) * (1.0 - cottageIn(vWorld)));
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
       }`,
   });

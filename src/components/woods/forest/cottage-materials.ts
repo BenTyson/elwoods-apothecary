@@ -3,17 +3,53 @@
 import * as THREE from 'three';
 import { common } from './glsl';
 import { type Shared } from './layout';
-import { EXPO, FOOT, H, type Lamps } from './cottage-kit';
+import { AP, CUP, EAVE_AP, EAVE_Y, EXPO, FOOT, H, ROOM_LIGHTS, type Lamps } from './cottage-kit';
 
 /* ------------------------------------------------------------------------ */
 /* Materials                                                                 */
 /* ------------------------------------------------------------------------ */
 
+const fx = (x: number) => x.toFixed(3);
 export const lightGLSL = /* glsl */ `
   uniform vec3 uLampA; uniform vec3 uLampB; uniform float uDoor; uniform vec3 uWash;
+  uniform vec4 uIL[${ROOM_LIGHTS}]; uniform vec3 uILc[${ROOM_LIGHTS}];
+  uniform vec4 uHex; uniform vec4 uHex2;
+  // 1 inside the cottage (under its ceiling, up into the cupola), 0 outside
+  float cottageIn(vec3 wp) {
+    vec2 d = wp.xz - uHex2.zw;
+    float a = max(max(abs(dot(d, uHex.xy)), abs(dot(d, uHex.zw))), abs(dot(d, uHex2.xy)));
+    float y = wp.y;
+    float lim = min(${fx(AP - 0.2)}, ${fx(EAVE_AP - 0.25)} - (y - ${fx(EAVE_Y)}) / 0.62);
+    float cup = y < ${fx(CUP.y1 + 0.05)} ? ${fx(CUP.ap - 0.09)} : ${fx(CUP.eaveAp - 0.2)} - (y - ${fx(CUP.eaveY)}) / 0.72;
+    lim = max(lim, cup);
+    return step(a, lim) * step(-0.5, y);
+  }
+  // the room inside: a warm, firelit fill, the lanterns and the hearth, and moonlight
+  // falling down through the cupola round the tree
+  vec3 roomLight(vec3 wp, vec3 N) {
+    vec3 c = vec3(0.34, 0.245, 0.16) * (0.7 + 0.3 * N.y);
+    for (int i = 0; i < ${ROOM_LIGHTS}; i++) {
+      vec3 L = uIL[i].xyz - wp;
+      float d2 = dot(L, L);
+      float fi = float(i);
+      float flick = 1.0 + 0.07 * sin(uTime * (6.0 + fi) + fi * 2.0) * sin(uTime * 2.7 + fi);
+      c += uILc[i] * (0.22 + 0.78 * max(dot(N, L * inversesqrt(d2 + 1e-4)), 0.0)) * uIL[i].w * flick / (1.0 + d2 * 0.8);
+    }
+    vec2 d = wp.xz - uHex2.zw;
+    float rc = length(d);
+    // the fairy lights wound round the trunk warm its bark, and the floor about its roots
+    c += vec3(1.0, 0.64, 0.32) * 0.55 * exp(-pow(max(rc - 1.0, 0.0), 2.0) * 2.5) * smoothstep(0.4, 1.2, wp.y) * smoothstep(3.9, 3.0, wp.y);
+    c += vec3(1.0, 0.62, 0.3) * 0.3 * max(N.y, 0.0) * exp(-pow(max(rc - 1.1, 0.0), 2.0) * 1.2) * step(wp.y, 0.6);
+    // and the moon comes down through the cupola, faintly, onto the crown above
+    c += vec3(0.32, 0.4, 0.62) * (0.1 + max(N.y, 0.0) * 0.5) * exp(-dot(d, d) * 0.3) * (0.2 + uMagic * 0.3) * smoothstep(3.0, 4.5, wp.y);
+    return c;
+  }
   // the lanterns by the door, and a broad warm wash over the front of the cottage (the
-  // lanterns, the windows and the path lights together)
+  // lanterns, the windows and the path lights together); inside, the room's own light
+  // how much of the sky's light reaches a point: indoors, only a little
+  float skyK(vec3 wp) { return 1.0 - 0.85 * cottageIn(wp); }
   vec3 lampLight(vec3 wp, vec3 N) {
+    if (cottageIn(wp) > 0.5) return roomLight(wp, N);
     vec3 c = vec3(0.0);
     for (int i = 0; i < 2; i++) {
       vec3 L = (i == 0 ? uLampA : uLampB) - wp;
@@ -106,9 +142,9 @@ export function wallMaterial(shared: Shared, lamps: Lamps, allStone = false, top
         float reveal = step(abs(vLN.z), 0.5) * step(v, uTop - 0.05);
         base = mix(base, vec3(0.3, 0.21, 0.13) * (0.8 + 0.3 * n2), reveal * step(stoneTop, v));
         // snow on anything flat facing up
-        base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.7, 0.95, N.y));
+        base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.7, 0.95, N.y) * (1.0 - cottageIn(vWorld)));
         float lam = max(dot(N, uSunDir), 0.0);
-        vec3 col = base * (uAmbient * 1.3 + 0.15) + base * uSunColor * lam * 0.4;
+        vec3 col = (base * (uAmbient * 1.3 + 0.15) + base * uSunColor * lam * 0.4) * skyK(vWorld);
         col += base * lampLight(vWorld, N);
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
       }`,
@@ -184,7 +220,7 @@ export function thatchMaterial(shared: Shared, lamps: Lamps) {
         vec3 snowCol = vec3(0.9, 0.93, 0.97) * (0.92 + 0.08 * grain);
         base = mix(base, snowCol, snow);
         float lam = max(dot(N, uSunDir), 0.0);
-        vec3 c = base * (uAmbient * 1.35 + 0.14) + base * uSunColor * lam * 0.45;
+        vec3 c = (base * (uAmbient * 1.35 + 0.14) + base * uSunColor * lam * 0.45) * skyK(vWorld);
         c += base * lampLight(vWorld, N) * 0.9;
         // snow catches the moon
         c += snowCol * snow * vec3(0.32, 0.36, 0.5) * max(N.y, 0.0) * (0.15 + uMagic * 0.55);
@@ -268,7 +304,7 @@ export function doorMaterial(shared: Shared, lamps: Lamps, paint = new THREE.Vec
         // moss creeping up from the step
         base = mix(base, vec3(0.2, 0.3, 0.12), smoothstep(0.35, 0.0, y + (grain - 0.5) * 0.2) * 0.6);
         float lam = max(dot(N, uSunDir), 0.0);
-        vec3 col = base * (uAmbient * 1.3 + 0.15) + base * uSunColor * lam * 0.4;
+        vec3 col = (base * (uAmbient * 1.3 + 0.15) + base * uSunColor * lam * 0.4) * skyK(vWorld);
         col += base * lampLight(vWorld, N);
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
       }`,
@@ -300,7 +336,7 @@ export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 | 3 =
           // old oak, the corner posts and lantern posts: grain running up, split and silvered
           float grain = sn01(vec2((vWorld.x + vWorld.z) * 40.0, vWorld.y * 2.0));
           vec3 base = vec3(0.26, 0.19, 0.12) * (0.7 + 0.5 * grain) * (0.85 + 0.25 * f);
-          base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.7, 0.95, N.y));
+          base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.7, 0.95, N.y) * (1.0 - cottageIn(vWorld)));
         #elif KIND == 3
           // the porch floor: worn planks, kept dry under the roof
           float plank = floor((vWorld.x + vWorld.z * 0.13) / 0.16);
@@ -311,15 +347,18 @@ export function barkMaterial(shared: Shared, lamps: Lamps, kind: 0 | 1 | 2 | 3 =
           float furrow = sn01(vec2((vWorld.x + vWorld.z) * 7.0, vWorld.y * 0.9));
           vec3 base = vec3(0.3, 0.24, 0.19) * (0.5 + 0.6 * furrow) * (0.8 + 0.3 * f);
           base = mix(base, vec3(0.22, 0.32, 0.14), smoothstep(0.6, 0.85, f) * 0.5);
-          base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.55, 0.9, N.y) * 0.9);
+          base = mix(base, vec3(0.9, 0.92, 0.96), uWinter * smoothstep(0.55, 0.9, N.y) * 0.9 * (1.0 - cottageIn(vWorld)));
         #endif
         float lam = max(dot(N, uSunDir), 0.0);
-        vec3 col = base * (uAmbient * 1.3 + 0.15) + base * uSunColor * lam * 0.4;
+        vec3 col = (base * (uAmbient * 1.3 + 0.15) + base * uSunColor * lam * 0.4) * skyK(vWorld);
         col += base * lampLight(vWorld, N);
         #if KIND == 0
           // the moon catching the old bark, and the fairy lights strung through it
           vec3 V = normalize(cameraPosition - vWorld);
-          col += vec3(0.55, 0.62, 0.85) * pow(1.0 - max(dot(N, V), 0.0), 2.5) * (0.12 + uMagic * 0.25);
+          float inK = cottageIn(vWorld);
+          col += vec3(0.55, 0.62, 0.85) * pow(1.0 - max(dot(N, V), 0.0), 2.5) * (0.12 + uMagic * 0.25) * (1.0 - inK);
+          // indoors, close up: deep furrows, and dark where the bark turns away
+          col *= mix(1.0, (0.35 + 0.95 * furrow * furrow) * (0.55 + 0.45 * max(dot(N, V), 0.0)), inK);
           col += base * vec3(1.0, 0.72, 0.4) * smoothstep(8.0, 11.0, vWorld.y) * 0.5 * (0.4 + uMagic);
         #endif
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
@@ -365,7 +404,7 @@ export function leafMaterial(shared: Shared, lamps: Lamps) {
         vec3 base = vC * (0.75 + 0.35 * smoothstep(-0.25, 0.0, shape));
         base *= 1.0 - 0.3 * smoothstep(0.03, 0.0, abs(q.x)) * (1.0 - flower); // the midrib
         float lam = max(dot(N, uSunDir), 0.0) * 0.7 + 0.3;
-        vec3 col = base * (uAmbient * 1.3 + 0.12) + base * uSunColor * lam * 0.35;
+        vec3 col = (base * (uAmbient * 1.3 + 0.12) + base * uSunColor * lam * 0.35) * skyK(vWorld);
         col += base * lampLight(vWorld, N);
         col = mix(col, vec3(0.9, 0.93, 0.97) * (uAmbient + 0.35), uWinter * step(0.5, N.y) * 0.5 * (1.0 - flower));
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
