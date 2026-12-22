@@ -32,6 +32,10 @@ export function Clearing({
 
   useEffect(() => {
     let raf = 0;
+    // card sizes, measured once (and again after a resize), not every frame
+    let sizes: [number, number][] = [];
+    const onResize = () => (sizes = []);
+    window.addEventListener('resize', onResize);
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (!onRef.current) return;
@@ -41,7 +45,9 @@ export function Clearing({
       const boxes = places.map((_, i) => {
         const el = cards.current[i];
         const a = state.current.anchors[i];
-        return { i, el, a, w: el?.offsetWidth ?? 200, h: el?.offsetHeight ?? 120, x: 0, y: 0 };
+        if (!sizes[i] && el && el.offsetWidth > 0) sizes[i] = [el.offsetWidth, el.offsetHeight];
+        const [w, h] = sizes[i] ?? [200, 120];
+        return { i, el, a, w, h, x: 0, y: 0 };
       });
       if (boxes.some((b) => !b.el || !b.a)) return;
       if (narrow) {
@@ -96,7 +102,10 @@ export function Clearing({
       }
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
   }, [state]);
 
   const enter = (i: number) => {

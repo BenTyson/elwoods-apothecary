@@ -56,6 +56,7 @@ function Forest({ progress, gather, finds, clearing, winter, quality = 'high' }:
   return (
     <>
       <Driver live={live} shared={shared} progress={progress} />
+      <Precompile />
       <Sky live={live} shared={shared} />
       <Ground live={live} shared={shared} />
       <Trunks live={live} shared={shared} count={Math.round(1100 * scale)} />
@@ -88,6 +89,55 @@ function Forest({ progress, gather, finds, clearing, winter, quality = 'high' }:
       {winter && <Particles live={live} shared={shared} kind="snow" count={Math.round(2600 * scale)} />}
     </>
   );
+}
+
+/* ------------------------------------------------------------------------ */
+/* Prepare everything up front                                               */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The GPU builds each shader the first time something using it is drawn, and on some
+ * machines that takes a noticeable moment: if it happens mid-walk (the jay landing, the
+ * fox stepping out, a find coming into view) the walk hitches. So while the woods fade in,
+ * build every shader and upload every texture in the scene, hidden things included, and
+ * again once late arrivals (the fox model) have loaded.
+ */
+function Precompile() {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    const seen = new WeakSet<THREE.Texture>();
+    const run = () => {
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (!o.visible) {
+          hidden.push(o);
+          o.visible = true;
+        }
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+          const texs: unknown[] = [(mat as THREE.MeshBasicMaterial).map];
+          const u = (mat as THREE.ShaderMaterial).uniforms;
+          if (u) for (const k in u) texs.push(u[k]?.value);
+          for (const t of texs) {
+            if (t instanceof THREE.Texture && t.image && !seen.has(t)) {
+              seen.add(t);
+              gl.initTexture(t);
+            }
+          }
+        }
+      });
+      try {
+        // starts every build now (in parallel where the browser allows); nothing is drawn
+        if (gl.extensions.has('KHR_parallel_shader_compile')) void gl.compileAsync(scene, camera).catch(() => {});
+        else gl.compile(scene, camera);
+      } finally {
+        for (const o of hidden) o.visible = false;
+      }
+    };
+    const ids = [300, 1500, 3200, 5000, 8000, 12000].map((ms) => window.setTimeout(run, ms));
+    return () => ids.forEach((id) => window.clearTimeout(id));
+  }, [gl, scene, camera]);
+  return null;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -124,6 +174,7 @@ function Driver({
   const roll = useRef(0);
   const smoothLook = useRef<THREE.Vector3 | null>(null);
   const first = useRef(true);
+  const held = useRef<{ ph: number; at: number } | null>(null);
 
   useFrame((state, dt) => {
     const d = Math.min(dt, 0.05);
@@ -143,11 +194,24 @@ function Driver({
     const k = 7.5;
     // pause for a moment while an animal crosses ahead, unless already past it
     let target = progress.current;
+    let holding: number | null = null;
     for (const hz of [HOLD.fox, HOLD.bird]) {
       if (hz === null) continue;
       const ph = (START_Z - hz) / (START_Z - END_Z);
       // a strolling walker pauses to watch; a jump down the trail (trail map, a long fling) goes straight past
-      if (target > ph && target - ph < 0.08 && p.current <= ph + 0.003) target = ph;
+      if (target > ph && target - ph < 0.08 && p.current <= ph + 0.003) {
+        target = ph;
+        holding = ph;
+      }
+    }
+    // when the pause ends, ease back into the walk rather than lurching to catch up with
+    // however far the visitor scrolled while watching
+    if (holding !== null) held.current = { ph: holding, at: -1 };
+    else if (held.current) {
+      if (held.current.at < 0) held.current.at = now;
+      const u = Math.min(1, (now - held.current.at) / 1.8);
+      if (target > held.current.ph) target = held.current.ph + (target - held.current.ph) * u * u * (3 - 2 * u);
+      if (u >= 1) held.current = null;
     }
     const accel = (target - p.current) * k * k - vel.current * 2 * k;
     vel.current += accel * d;
@@ -392,9 +456,11 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             float trod = pathMask * (0.6 + 0.35 * smoothstep(0.3, 0.8, nf));
             float settle = cover * (0.45 + 0.55 * smoothstep(0.3, 0.75, tuft * 0.6 + grain * 0.4));
             float snow = clamp(settle * 1.15, 0.0, 1.0) * (1.0 - trod) * smoothstep(0.0, 1.4, dc);
-            float hx = fbm((p + vec2(0.4, 0.0)) * 0.7 + 2.0) - lump;
-            float hz = fbm((p + vec2(0.0, 0.4)) * 0.7 + 2.0) - lump;
-            vec3 sN = normalize(vec3(-hx * 5.0, 1.0, -hz * 5.0));
+            // a cheap slope for the drifts, enough to catch the light
+            float h0 = vnoise(p * 0.7 + 2.0);
+            float hx = vnoise((p + vec2(0.4, 0.0)) * 0.7 + 2.0) - h0;
+            float hz = vnoise((p + vec2(0.0, 0.4)) * 0.7 + 2.0) - h0;
+            vec3 sN = normalize(vec3(-hx * 3.0, 1.0, -hz * 3.0));
             float sl = max(dot(sN, uSunDir), 0.0);
             vec2 sc = floor(p * 70.0);
             float sparkle = step(0.99, hash21(sc)) * (0.5 + 0.5 * sin(uTime * 3.0 + hash21(sc + 1.0) * 30.0));

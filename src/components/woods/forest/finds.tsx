@@ -279,12 +279,12 @@ function TeaFind({ shared, slug, x, z, face }: { shared: Shared; slug: string; x
   useEffect(() => () => parts.tex.dispose(), [parts]);
   const top = 0.55 * 0.42;
   const steamRefs = useMemo<(THREE.Mesh | null)[]>(() => [null, null], []);
+  const tmp = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
     // the steam always turns to face you
     for (const m of steamRefs) {
       if (!m) continue;
-      const p = new THREE.Vector3();
-      m.getWorldPosition(p);
+      const p = m.getWorldPosition(tmp);
       const a = Math.atan2(camera.position.x - p.x, camera.position.z - p.z) - face;
       m.rotation.set(0, a, 0);
     }

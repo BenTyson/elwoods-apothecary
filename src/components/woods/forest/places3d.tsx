@@ -272,6 +272,7 @@ function TeaGrove({ shared, boost }: { shared: Shared; boost: React.MutableRefOb
     };
   }, [shared]);
   const steamRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const tmp = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
     const k = boost.current;
     parts.lampMats.forEach((m) => (m.uniforms.uBoost.value = k));
@@ -279,8 +280,7 @@ function TeaGrove({ shared, boost }: { shared: Shared; boost: React.MutableRefOb
     parts.glowMat.uniforms.uBoost.value = k;
     for (const m of steamRefs.current) {
       if (!m) continue;
-      const p = new THREE.Vector3();
-      m.getWorldPosition(p);
+      const p = m.getWorldPosition(tmp);
       const parentYaw = (m.parent?.rotation.y ?? 0) + (m.parent?.parent?.rotation.y ?? 0);
       m.rotation.set(0, Math.atan2(camera.position.x - p.x, camera.position.z - p.z) - parentYaw, 0);
     }

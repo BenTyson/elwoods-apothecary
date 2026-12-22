@@ -270,20 +270,15 @@ html.lenis, html.lenis body { height: auto; }
   line-height: 1.08;
   text-shadow: 0 1px 1px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.45), 0 0 34px rgba(0,0,0,.5), 0 0 90px rgba(0,0,0,.4);
 }
-/* behind each line on the walk: the forest softly out of focus and a little darker, so the
-   words hold up against bright leaves and sunlight */
+/* behind each line on the walk: the forest a little darker, so the words hold up against
+   bright leaves and sunlight (a blur here looked lovely but cost too much every frame) */
 .beat-halo {
   position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse 58% 34% at center, rgba(4,10,7,.5), rgba(4,10,7,.22) 55%, transparent 75%);
-  -webkit-backdrop-filter: blur(5px) brightness(.9); backdrop-filter: blur(5px) brightness(.9);
-  -webkit-mask-image: radial-gradient(ellipse 52% 30% at center, #000 35%, transparent 72%);
-  mask-image: radial-gradient(ellipse 52% 30% at center, #000 35%, transparent 72%);
+  background: radial-gradient(ellipse 58% 34% at center, rgba(4,10,7,.58), rgba(4,10,7,.26) 55%, transparent 75%);
 }
 @media (max-width: 767px) {
   .beat-halo {
-    background: radial-gradient(ellipse 80% 30% at center, rgba(4,10,7,.55), rgba(4,10,7,.25) 55%, transparent 78%);
-    -webkit-mask-image: radial-gradient(ellipse 85% 30% at center, #000 40%, transparent 75%);
-    mask-image: radial-gradient(ellipse 85% 30% at center, #000 40%, transparent 75%);
+    background: radial-gradient(ellipse 80% 30% at center, rgba(4,10,7,.6), rgba(4,10,7,.28) 55%, transparent 78%);
   }
 }
 .wordmark-reveal { clip-path: inset(-40% 100% -60% -10%); filter: blur(6px); opacity: .2; transition: clip-path 2.6s cubic-bezier(.65,.05,.25,1) .25s, filter 2.2s ease .4s, opacity 1.2s ease .25s; }

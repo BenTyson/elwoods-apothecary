@@ -335,8 +335,7 @@ function Beat({
   refs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
   children: React.ReactNode;
 }) {
-  // the halo sits beside the words rather than inside them: its backdrop blur only works
-  // outside the fading, blurring layer
+  // the halo sits beside the words rather than inside them, so it fades without the blur
   return (
     <>
       <div

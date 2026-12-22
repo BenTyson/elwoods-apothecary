@@ -8,14 +8,14 @@
 // At golden hour it trots out of the undergrowth, stops in the middle of the trail,
 // turns to look you over, and goes on its way.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { common, PATH_JS } from './glsl';
 import { FOX_RUN, type Shared } from './layout';
 import { HOLD, SHADOW_GEO, crossingTime, makeShadowMaterial, useCrossing } from './fauna';
 
-const SHELLS = 14;
+const SHELLS = 11;
 const SCALE = 0.0092; // model units to metres: about 1.45 m nose to tail tip
 
 /** Average the normals of every vertex that shares a position, so the faceted model shades smoothly. */
@@ -126,6 +126,21 @@ type Rig = {
 
 export function Fox3D({ shared }: { shared: Shared }) {
   const [rig, setRig] = useState<Rig | null>(null);
+  const { gl, camera } = useThree();
+  // once the model is in, build its shaders straight away (it is hidden until it crosses),
+  // so the walk doesn't hitch the moment it first steps out
+  useEffect(() => {
+    const g = group.current;
+    if (!rig || !g) return;
+    const id = window.setTimeout(() => {
+      const was = g.visible;
+      g.visible = true;
+      if (gl.extensions.has('KHR_parallel_shader_compile')) void gl.compileAsync(g, camera).catch(() => {});
+      else gl.compile(g, camera);
+      g.visible = was;
+    }, 50);
+    return () => window.clearTimeout(id);
+  }, [rig, gl, camera]);
   const group = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
   const shadowMat = useMemo(() => makeShadowMaterial(), []);

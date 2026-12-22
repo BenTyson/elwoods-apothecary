@@ -28,6 +28,11 @@ export function TrailFindLabels({ anchors, hidden }: { anchors: React.MutableRef
 
   useEffect(() => {
     let raf = 0;
+    // card sizes, measured once: reading them every frame would make the browser lay the
+    // page out again each time
+    let sizes = new Map<number, [number, number]>();
+    const onResize = () => (sizes = new Map());
+    window.addEventListener('resize', onResize);
     const loop = () => {
       const W = window.innerWidth;
       refs.current.forEach((el, i) => {
@@ -46,8 +51,12 @@ export function TrailFindLabels({ anchors, hidden }: { anchors: React.MutableRef
         // the card sits up and out to the side of its find, away from the middle of the view,
         // kept on screen; the stem still points at the find
         const card = el.firstElementChild as HTMLElement | null;
-        const cw = card?.offsetWidth ?? 220;
-        const ch = card?.offsetHeight ?? 110;
+        let sz = sizes.get(i);
+        if (!sz && card) {
+          sz = [card.offsetWidth, card.offsetHeight];
+          if (sz[0] > 0) sizes.set(i, sz);
+        }
+        const [cw, ch] = sz ?? [220, 110];
         const side = trailFinds[i].side;
         const margin = 14;
         let left = side > 0 ? a.x + 26 : a.x - 26 - cw;
@@ -68,7 +77,10 @@ export function TrailFindLabels({ anchors, hidden }: { anchors: React.MutableRef
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
   }, [anchors]);
 
   return (
