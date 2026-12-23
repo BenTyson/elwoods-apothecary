@@ -8,7 +8,6 @@ import { palettes, toLive, lerpLiveArc, type LivePalette } from './palettes';
 import { makeDotTexture, makeFernTexture, makeFoliageTexture, makeGrassTexture, rng } from './textures';
 import { Butterflies, Deer, Flowers, Pines, Stones, nearDeer } from './flora';
 import { Blooms, Webs } from './bloom';
-import { HOLD } from './fauna';
 import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
@@ -184,6 +183,8 @@ function Driver({
   const p = useRef(progress.current);
   const look = useRef(new THREE.Vector3());
   const pointer = useRef({ x: 0, y: 0, mouse: false });
+  const touchLook = useRef({ yaw: 0, active: false, lock: 0, x: 0, x0: 0, y0: 0, last: 0 });
+  const trailYaw = useRef(0);
   const bg = useMemo(() => new THREE.Color(), []);
 
   useEffect(() => {
@@ -192,8 +193,40 @@ function Driver({
       pointer.current.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.current.y = (e.clientY / window.innerHeight) * 2 - 1;
     };
+    // on a touch screen, a sideways swipe on the trail turns your head; an up-and-down one
+    // still walks you on
+    const T = touchLook.current;
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      T.active = true;
+      T.lock = 0;
+      T.x = T.x0 = e.touches[0].clientX;
+      T.y0 = e.touches[0].clientY;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!T.active || e.touches.length !== 1) return;
+      const x = e.touches[0].clientX;
+      const y = e.touches[0].clientY;
+      if (T.lock === 0 && Math.hypot(x - T.x0, y - T.y0) > 10) T.lock = Math.abs(x - T.x0) > Math.abs(y - T.y0) * 1.2 ? 1 : 2;
+      if (T.lock === 1) T.yaw = THREE.MathUtils.clamp(T.yaw + ((x - T.x) / window.innerWidth) * 2.4, -1.35, 1.35);
+      T.x = x;
+    };
+    const onEnd = () => {
+      T.active = false;
+      T.last = performance.now();
+    };
     window.addEventListener('pointermove', onMove, { passive: true });
-    return () => window.removeEventListener('pointermove', onMove);
+    window.addEventListener('touchstart', onStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onEnd, { passive: true });
+    window.addEventListener('touchcancel', onEnd, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('touchstart', onStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+    };
   }, []);
 
   const sway = useRef({ x: 0, y: 0 });
@@ -202,7 +235,6 @@ function Driver({
   const roll = useRef(0);
   const smoothLook = useRef<THREE.Vector3 | null>(null);
   const first = useRef(true);
-  const held = useRef<{ ph: number; at: number } | null>(null);
   // the walk up to the cottage door and through it: from where the trail ends, up the
   // stepping stones, under the arch, and a step inside into the warm
   const way = useMemo(() => {
@@ -235,27 +267,8 @@ function Driver({
 
     // a critically damped spring toward the scroll position: soft starts, soft stops
     const k = 7.5;
-    // pause for a moment while an animal crosses ahead, unless already past it
-    let target = progress.current;
-    let holding: number | null = null;
-    for (const hz of [HOLD.fox, HOLD.bird]) {
-      if (hz === null) continue;
-      const ph = (START_Z - hz) / (START_Z - END_Z);
-      // a strolling walker pauses to watch; a jump down the trail (trail map, a long fling) goes straight past
-      if (target > ph && target - ph < 0.08 && p.current <= ph + 0.003) {
-        target = ph;
-        holding = ph;
-      }
-    }
-    // when the pause ends, ease back into the walk rather than lurching to catch up with
-    // however far the visitor scrolled while watching
-    if (holding !== null) held.current = { ph: holding, at: -1 };
-    else if (held.current) {
-      if (held.current.at < 0) held.current.at = now;
-      const u = Math.min(1, (now - held.current.at) / 1.8);
-      if (target > held.current.ph) target = held.current.ph + (target - held.current.ph) * u * u * (3 - 2 * u);
-      if (u >= 1) held.current = null;
-    }
+    // the jay and the fox lead the way up the trail now, so the walk never stops for them
+    const target = progress.current;
     const accel = (target - p.current) * k * k - vel.current * 2 * k;
     vel.current += accel * d;
     p.current += vel.current * d;
@@ -275,16 +288,26 @@ function Driver({
     sway.current.y += (pointer.current.y - sway.current.y) * (1 - Math.exp(-d * 1.6));
     const ahead = z - 10;
     const idle = Math.sin(now * 0.21) * 0.35 + Math.sin(now * 0.13 + 1.7) * 0.2;
+    const mouse = pointer.current.mouse;
     look.current.set(
-      PATH_JS(ahead) + sway.current.x * 2.6 + idle * (1 - speed * 0.6),
-      2.5 - sway.current.y * 1.3 + Math.sin(now * 0.31) * 0.1 + (1 - speed) * 0.25 + THREE.MathUtils.smoothstep(t, 0.86, 0.97) * 1.5,
+      PATH_JS(ahead) + (mouse ? 0 : sway.current.x * 1.2) + idle * (1 - speed * 0.6),
+      2.5 - (mouse ? 0 : sway.current.y * 0.8) + Math.sin(now * 0.31) * 0.1 + (1 - speed) * 0.25 + THREE.MathUtils.smoothstep(t, 0.86, 0.97) * 1.5,
       ahead
     );
     // smooth the gaze direction (not the point) so it never trails behind the walker
     look.current.sub(camera.position);
     if (!smoothLook.current) smoothLook.current = look.current.clone();
     smoothLook.current.lerp(look.current, 1 - Math.exp(-d * 3.2));
-    look.current.copy(camera.position).add(smoothLook.current);
+    // look about as you walk, the same way as in the cottage: the mouse toward either edge
+    // turns your head well round, a little up and down too; on a phone, swipe sideways
+    // (and your gaze drifts back to the trail a moment after you let go)
+    const TL = touchLook.current;
+    if (!TL.active && performance.now() - TL.last > 1400) TL.yaw *= Math.exp(-d * 0.9);
+    const wantYaw = mouse ? -Math.sign(sway.current.x) * Math.pow(Math.abs(sway.current.x), 1.25) * 0.95 : TL.yaw;
+    trailYaw.current += (wantYaw - trailYaw.current) * (1 - Math.exp(-d * (mouse ? 6 : 9)));
+    const gaze = smoothLook.current.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), trailYaw.current);
+    if (mouse) gaze.y -= sway.current.y * 0.32 * Math.hypot(gaze.x, gaze.z);
+    look.current.copy(camera.position).add(gaze);
 
     // stepping inside: walk the stepping stones up to the door and through it
     if (entry) {

@@ -189,73 +189,70 @@ export function Fox3D({ shared }: { shared: Shared }) {
     };
   }, [shared]);
 
+  // the fox steps out of the ferns on the right, a little way ahead, trots up the trail in
+  // front of you, keeping its distance if you hurry, then turns off left into the woods
   const AHEAD = 18;
   const st = useCrossing(FOX_RUN.z + AHEAD);
-  const T1 = 3.2, // trots in to the middle of the trail
-    TURN = 0.7, // turns to face you
-    T3 = 3.4, // looks you over (the survey)
-    TURN2 = 0.6,
-    T4 = 3.4; // and trots on
-  const total = T1 + TURN + T3 + TURN2 + T4;
-  const keys: [number, number][] = [
-    [0, 0],
-    [AHEAD - 8, T1],
-  ];
-  const IN = 5.8; // metres it covers coming in, and again going on
+  const run = useRef({ s: 0, z0: 0, last: -1 });
+  const TROT = 2.5; // metres a second
+  const GAP = 5; // never closer to you than this
+  const ENTER = 3.2; // metres of trail it takes to come out onto the path
+  const VEER = 15; // where it turns off
+  const GONE = 23;
+  const ease = (u: number) => u * u * (3 - 2 * u);
+  const lateral = (s: number) =>
+    s < ENTER ? 3.6 * (1 - ease(s / ENTER)) : s < VEER ? Math.sin((s - ENTER) * 0.35) * 0.18 : -5.2 * ease(Math.min(1, (s - VEER) / (GONE - VEER)));
 
   useFrame(({ camera }, dt) => {
     const g = group.current;
     if (!g) return;
-    const t = crossingTime(st.current, camera.position.z, dt, keys);
-    HOLD.fox = t >= 0 && t < T1 + TURN + T3 ? FOX_RUN.z + 6 : null;
-    if (!rig || t < 0 || t > total || camera.position.z < FOX_RUN.z + 1.2) {
+    HOLD.fox = null;
+    const t = crossingTime(st.current, camera.position.z, dt, [[0, 0]]);
+    const R = run.current;
+    if (t < 0) {
+      R.last = -1;
+      g.visible = false;
+      shadowMat.uniforms.uOpacity.value = 0;
+      return;
+    }
+    if (R.last < 0) {
+      // it starts a few strides ahead of where you are
+      R.z0 = camera.position.z - 9.5;
+      R.s = 0;
+    }
+    R.last = t;
+    const d = Math.min(dt, 0.05);
+    const before = R.s;
+    // it leads you up the trail, keeping a little ahead and slowly drawing away; it never
+    // lets you catch up, and once far enough along it turns off at its own pace
+    const lead = R.z0 - (camera.position.z - (GAP + 0.6 + t * 0.55));
+    const want = R.s < VEER ? Math.max(lead, R.s + 1.3 * d * Math.min(1, t)) : R.s + TROT * d;
+    R.s = Math.max(R.s, Math.min(want, R.s + 4.5 * d));
+    R.s = Math.max(R.s, R.z0 - (camera.position.z - GAP));
+    if (!rig || R.s > GONE) {
       g.visible = false;
       shadowMat.uniforms.uOpacity.value = 0;
       return;
     }
     g.visible = true;
-    const z = FOX_RUN.z;
-    const px = PATH_JS(z);
-    // heading: +x is across the trail, left to right as you look down it
-    let x = px;
-    let yaw = Math.PI / 2;
-    let w = 1; // weight of the walk (vs the survey)
-    let speed = 1; // walk playback rate
-    const ease = (u: number) => u * u * (3 - 2 * u);
-    if (t < T1) {
-      const u = t / T1;
-      // easing to a stop over the last third
-      const s = u < 0.66 ? u / 0.66 * 0.8 : 0.8 + 0.2 * ease((u - 0.66) / 0.34);
-      x = px - IN + IN * s;
-      speed = u < 0.66 ? 2.1 : 2.1 * (1 - ease((u - 0.66) / 0.34)) + 0.4;
-    } else if (t < T1 + TURN) {
-      const u = ease((t - T1) / TURN);
-      yaw = Math.PI / 2 - u * 1.25; // turning its head and shoulders toward you
-      w = 1 - u;
-      speed = 0.5;
-    } else if (t < T1 + TURN + T3) {
-      yaw = Math.PI / 2 - 1.25;
-      w = 0;
-    } else if (t < T1 + TURN + T3 + TURN2) {
-      const u = ease((t - T1 - TURN - T3) / TURN2);
-      yaw = Math.PI / 2 - 1.25 * (1 - u);
-      w = u;
-      speed = 1.2;
-    } else {
-      const u = (t - T1 - TURN - T3 - TURN2) / T4;
-      x = px + IN * (u * 0.8 + 0.2 * u * u);
-      speed = 2.1;
-    }
-    rig.walk.setEffectiveWeight(w);
-    rig.survey.setEffectiveWeight(1 - w);
-    rig.walk.timeScale = speed;
-    rig.mixer.update(Math.min(dt, 0.05));
+    const z = R.z0 - R.s;
+    const x = PATH_JS(z) + lateral(R.s);
+    // heading from where it is going next
+    const z2 = R.z0 - (R.s + 0.4);
+    const x2 = PATH_JS(z2) + lateral(R.s + 0.4);
+    const yaw = Math.atan2(x2 - x, z2 - z);
+    const v = (R.s - before) / Math.max(d, 1e-3);
+    rig.walk.setEffectiveWeight(1);
+    rig.survey.setEffectiveWeight(0);
+    rig.walk.timeScale = 0.6 + (v / 2.2) * 1.9;
+    rig.mixer.update(d);
     g.position.set(x, 0, z);
     g.rotation.y = yaw;
-    const fade = Math.min(1, t / 0.4, (total - t) / 0.6);
+    const fade = Math.min(1, t / 0.4, (GONE - R.s) / 2.5);
     g.scale.setScalar(fade < 1 ? 0.999 : 1);
-    shadowMat.uniforms.uOpacity.value = 0.45 * fade;
+    shadowMat.uniforms.uOpacity.value = 0.45 * Math.max(0, fade);
     shadow.current?.position.set(x, 0.03, z);
+    shadow.current?.rotation.set(0, yaw - Math.PI / 2, 0);
   });
 
   return (
