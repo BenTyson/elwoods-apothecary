@@ -275,17 +275,18 @@ export function Bridge({ live, shared }: { live: LivePalette; shared: Shared }) 
           uLanternPos: { value: LANTERN_POS.clone() },
         },
         vertexShader: /* glsl */ `
-          varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal;
+          varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal; varying float vSeed;
           void main() {
             vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
             vWorld = w.xyz; vLocal = position;
+            vSeed = fract(sin(dot(instanceMatrix[3].xyz, vec3(12.99, 78.23, 37.71))) * 43758.55);
             vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
             gl_Position = projectionMatrix * viewMatrix * w;
           }`,
         fragmentShader: /* glsl */ `
           ${common}
           uniform vec3 uMoss; uniform float uGrainAxis; uniform float uLantern; uniform vec3 uLanternPos;
-          varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal;
+          varying vec3 vWorld; varying vec3 vN; varying vec3 vLocal; varying float vSeed;
           void main() {
             float along = uGrainAxis > 0.5 ? vLocal.y : vLocal.x;
             float acrossG = uGrainAxis > 0.5 ? atan(vLocal.z, vLocal.x) * 0.3 : vLocal.z;
@@ -295,13 +296,20 @@ export function Bridge({ live, shared }: { live: LivePalette; shared: Shared }) 
             float grain = 0.5 + 0.5 * sin(acrossG * 90.0 + sn01(vec2(along * 3.0, acrossG * 8.0)) * 7.0);
             vec3 wood = mix(vec3(0.33, 0.27, 0.21), vec3(0.52, 0.49, 0.44), n * 0.7 + grain * 0.3);
             wood *= 0.85 + 0.25 * f;
+            // no two boards weathered alike: some silvered, some dark and half rotten
+            wood *= 0.72 + 0.45 * vSeed;
+            wood = mix(wood, vec3(0.2, 0.16, 0.12) * (0.8 + 0.4 * f), step(0.86, vSeed) * 0.6);
+            // darker toward the board ends where the water gets in
+            wood *= 1.0 - smoothstep(0.32, 0.5, abs(along)) * 0.25 * (1.0 - uGrainAxis);
             float crack = smoothstep(0.93, 1.0, sin(acrossG * 37.0 + n * 4.0));
             wood *= 1.0 - crack * 0.45;
             float up = vN.y;
             float moss = smoothstep(0.35, 0.8, up * 0.6 + (n - 0.5) * 0.9 + 0.25) * smoothstep(0.3, 0.7, f + 0.2);
             vec3 base = mix(wood, uMoss * (0.75 + 0.5 * f), moss * 0.7);
-            float snow = uWinter * smoothstep(0.6, 0.9, up + (f - 0.5) * 0.4);
-            base = mix(base, vec3(0.86, 0.9, 0.95), snow * 0.85);
+            // snow banks up at the board ends and along the rails; the middle is trodden
+            float edge = uGrainAxis > 0.5 ? 1.0 : smoothstep(0.18, 0.4, abs(along) + (f - 0.5) * 0.25);
+            float snow = uWinter * smoothstep(0.6, 0.9, up + (f - 0.5) * 0.4) * edge;
+            base = mix(base, vec3(0.88, 0.91, 0.96) * 1.15, snow * 0.9);
             float ndl = max(dot(vN, uSunDir), 0.0);
             vec3 col = base * (uAmbient * 1.4 + 0.2 + uSunColor * ndl * 0.4);
             float ld = length(vWorld - uLanternPos);

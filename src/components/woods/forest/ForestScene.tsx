@@ -581,10 +581,16 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             float grain = sn01(p * 7.0) * 0.55 + sn01(p * 19.0 + 4.0) * 0.45;
             float lump = fbm(p * 0.7 + 2.0);
             float drifts = n * 0.55 + nm * 0.25 + lump * 0.2;
-            float cover = smoothstep(0.46, 0.68, drifts);
+            float cover = smoothstep(0.4, 0.64, drifts);
             float trod = pathMask * (0.6 + 0.35 * smoothstep(0.3, 0.8, nf));
-            float settle = cover * (0.45 + 0.55 * smoothstep(0.3, 0.75, tuft * 0.6 + grain * 0.4));
-            float snow = clamp(settle * 1.15, 0.0, 1.0) * (1.0 - trod) * smoothstep(0.0, 1.4, dc);
+            float settle = cover * (0.5 + 0.5 * smoothstep(0.3, 0.75, tuft * 0.6 + grain * 0.4));
+            float depth = clamp(settle * 1.2, 0.0, 1.0) * (1.0 - trod) * smoothstep(0.0, 1.4, dc);
+            // fresh snow has a crisp, grainy edge where it thins out over the moss
+            float snow = smoothstep(0.3, 0.46, depth + (grain - 0.5) * 0.22);
+            // where it thins out it is a dusting of flakes over the moss, never a clean edge
+            float dust = sn01(p * 38.0) * 0.6 + hash21(floor(p * 90.0)) * 0.4;
+            snow = max(snow, smoothstep(0.1, 0.3, depth) * step(0.62 - depth * 0.6, dust) * 0.85);
+            snow *= 1.0 - smoothstep(0.3, 0.8, pathMask) * 0.92;
             // a cheap slope for the drifts, enough to catch the light
             float h0 = vnoise(p * 0.7 + 2.0);
             float hx = vnoise((p + vec2(0.4, 0.0)) * 0.7 + 2.0) - h0;
@@ -593,9 +599,16 @@ function Ground({ live, shared }: { live: LivePalette; shared: Shared }) {
             float sl = max(dot(sN, uSunDir), 0.0);
             vec2 sc = floor(p * 70.0);
             float sparkle = step(0.99, hash21(sc)) * (0.5 + 0.5 * sin(uTime * 3.0 + hash21(sc + 1.0) * 30.0));
-            vec3 snowCol = vec3(0.9, 0.92, 0.95) * (0.88 + 0.12 * grain);
-            snowCol *= uAmbient * 0.95 + 0.4;
-            snowCol += uSunColor * (sl * 0.12 + dap * 0.16 * uDapple + sparkle * 0.3 * snow);
+            // snow is far brighter than the ground around it, and takes the sky's colour in shade
+            vec3 snowCol = vec3(0.93, 0.95, 0.98) * (0.9 + 0.1 * grain);
+            vec3 skyTint = uFogColor / max(max(uFogColor.r, uFogColor.g), max(uFogColor.b, 0.05));
+            snowCol *= mix(vec3(1.0), skyTint, 0.15);
+            snowCol *= uAmbient * 1.9 + 0.42;
+            // the soft bumpy texture of fresh snow
+            snowCol *= 0.9 + 0.1 * sn01(p * 6.0) + 0.06 * (sn01(p * 23.0) - 0.5);
+            // thin edges and little hollows sit in blue shade
+            snowCol *= 0.8 + 0.2 * smoothstep(0.3, 0.7, depth) + 0.1 * (sN.y - 0.9) * 4.0;
+            snowCol += uSunColor * (sl * 0.18 + dap * 0.22 * uDapple + sparkle * 0.35 * snow);
             col = mix(col, snowCol, snow * uWinter);
             // foxfire: glowing specks that gather in the moss, breathing slowly, deep in the night
             if (uMagic > 0.001) {
@@ -653,7 +666,7 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
         },
         vertexShader: /* glsl */ `
           attribute float aSeed; attribute float aSpecies;
-          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng; varying float vSpecies;
+          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng; varying float vSpecies; varying float vRad;
           void main() {
             vSpecies = aSpecies;
             vec3 p = position;
@@ -677,12 +690,13 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
             vN = normalize(vec3(p.x, 0.0, p.z));
             vSeed = aSeed;
             vAng = ang;
+            vRad = sx * flare * taper;
             gl_Position = projectionMatrix * viewMatrix * w;
           }`,
         fragmentShader: /* glsl */ `
           ${common}
           uniform vec3 uTrunk; uniform vec3 uMoss; uniform float uRim; uniform vec3 uLeaf;
-          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng; varying float vSpecies;
+          varying vec3 vWorld; varying vec3 vN; varying float vSeed; varying float vAng; varying float vSpecies; varying float vRad;
           void main() {
             float a = vAng;
             float warp = sn01(vec2(a * 2.0 + vSeed * 31.0, vWorld.y * 0.08)) * 3.0;
@@ -704,12 +718,28 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
             base = mix(base, uLeaf * (0.55 + 0.75 * leafy), ivy * 0.92 * step(vSpecies, 0.5));
 
             if (vSpecies > 0.5 && vSpecies < 1.5) {
-              // aspen: chalky white bark, dark horizontal lenticels and black eye scars
-              float lent = smoothstep(0.7, 0.86, sn01(vec2(a * 1.6 + vSeed * 9.0, vWorld.y * 11.0))) * smoothstep(0.3, 0.6, sn01(vec2(a * 3.0, vWorld.y * 2.0 + vSeed * 4.0)));
-              float eye = smoothstep(0.83, 0.9, sn01(vec2(a * 1.1 + vSeed * 3.0, vWorld.y * 0.75 + vSeed * 7.0)));
-              vec3 white = vec3(0.86, 0.85, 0.78) * (0.88 + 0.14 * fine) - vec3(0.05, 0.03, 0.0) * plates;
-              white = mix(white, vec3(0.14, 0.13, 0.12), max(lent * 0.75, eye * 0.95));
-              white = mix(white, vec3(0.3, 0.29, 0.26) * (0.8 + 0.4 * fine), smoothstep(1.8, 0.0, vWorld.y + (fine - 0.5)));
+              // aspen: powdery cream-green bark, sparse short lenticels, black eye scars where
+              // old branches fell, and a dark rough foot
+              float arc = a * vRad; // metres around the trunk
+              float lent = smoothstep(0.8, 0.9, sn01(vec2(arc * 9.0 + vSeed * 9.0, vWorld.y * 14.0))) * smoothstep(0.55, 0.75, sn01(vec2(arc * 2.0, vWorld.y * 1.3 + vSeed * 4.0)));
+              vec2 ec = vec2(arc / 0.34, vWorld.y / 0.9 + vSeed * 5.0);
+              vec2 eid = floor(ec);
+              float eh = hash21(eid + vSeed * 17.0);
+              vec2 ef = fract(ec) - 0.5;
+              ef.x *= 0.34 / 0.9 * 2.2;
+              float ew = 0.16 + 0.12 * eh;
+              // a chevron: two dark wings falling away from the scar
+              float chev = smoothstep(0.035, 0.012, abs(ef.y - 0.05 + abs(ef.x) * 0.55)) * smoothstep(ew, ew * 0.5, abs(ef.x));
+              float knot = smoothstep(0.07, 0.04, length(ef * vec2(0.9, 1.6)));
+              float eye = max(chev, knot) * step(0.62, eh) * smoothstep(1.2, 2.5, vWorld.y);
+              float powder = sn01(vec2(arc * 3.0 + vSeed * 5.0, vWorld.y * 0.6));
+              vec3 white = mix(vec3(0.83, 0.84, 0.76), vec3(0.74, 0.79, 0.68), powder * 0.8) * (0.9 + 0.12 * fine);
+              white = mix(white, vec3(0.62, 0.6, 0.52), smoothstep(0.65, 0.9, plates) * 0.35); // greyer patches
+              white = mix(white, vec3(0.12, 0.11, 0.1), max(lent * 0.6, eye * 0.92));
+              // rough, furrowed and dark near the ground
+              float foot = smoothstep(1.6 + (fine - 0.5) * 1.2 + vSeed, 0.0, vWorld.y);
+              vec3 rough = vec3(0.2, 0.19, 0.17) * (0.7 + 0.6 * furrow * fine);
+              white = mix(white, rough, foot);
               white = mix(white, uMoss * 0.9, mossy * 0.35);
               base = white;
             } else if (vSpecies > 1.5) {
@@ -730,7 +760,15 @@ function Trunks({ live, shared, count }: { live: LivePalette; shared: Shared; co
             float facing = max(dot(vN, V), 0.0);
             float rim = pow(1.0 - facing, 3.0);
             float back = pow(max(dot(-V, uSunDir), 0.0), 2.0);
-            vec3 col = base * (uAmbient * 1.35 + 0.1 + uSunColor * ndl * 0.35);
+            // round the trunk: the side away from the sun and sky falls into shade
+            float wrap = dot(vN, sunFlat) * 0.5 + 0.5;
+            float shadeSide = mix(0.62, 1.05, wrap);
+            // dark where the trunk meets the ground
+            float ao = 0.55 + 0.45 * smoothstep(0.0, 1.4, vWorld.y);
+            // patches of sun slipping through the canopy and sliding over the bark
+            float fleck = smoothstep(0.62, 0.8, sn01(vec2(vAng * 0.9 + vSeed * 7.0 + uTime * 0.01, vWorld.y * 0.22)));
+            vec3 col = base * (uAmbient * 1.35 * shadeSide + 0.1 + uSunColor * ndl * 0.35) * ao;
+            col += base * uSunColor * fleck * ndl * 0.55 * smoothstep(0.0, 0.3, uSunDir.y + 0.1);
             col += uSunColor * rim * (0.08 + back * 0.55) * uRim;
             gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
           }`,
@@ -955,6 +993,9 @@ function Foliage({
             float sh = t.r;
             vec3 leaf = mix(uLeaf, uLeafAlt, smoothstep(0.5, 1.0, vSeed) * 0.75 + sh * 0.12);
             leaf = mix(leaf, uCanopy, uDark);
+            // every leaf its own green: some yellower, some bluer
+            float hv = t.g - 0.5;
+            leaf *= vec3(1.0 + hv * 0.22, 1.0 + hv * 0.05, 1.0 - hv * 0.34);
             // aspens: gold and lime, each leaf quaking on its own stalk
             vec3 aspen = mix(uAspen, uAspenAlt, smoothstep(0.25, 0.9, vSeed) * 0.85 + t.g * 0.25);
             float quake = 0.88 + 0.24 * sin(uTime * (5.0 + t.g * 6.0) + t.g * 40.0);
@@ -963,7 +1004,8 @@ function Foliage({
             col *= uAmbient * 1.35 + 0.3;
             vec3 V = normalize(vWorld - cameraPosition);
             float back = pow(max(dot(V, uSunDir), 0.0), 2.5);
-            col += uSunColor * mix(uLeaf, uLeafAlt, 0.65) * back * (0.3 + 0.7 * sh) * 1.25;
+            // light glowing through the leaves when you look toward the sun
+            col += uSunColor * mix(uLeaf, uLeafAlt, 0.65) * vec3(1.12, 1.1, 0.62) * back * (0.3 + 0.7 * sh) * 1.25;
             col += uSunColor * leaf * sh * sh * 0.4 * clamp(uSunDir.y + 0.25, 0.0, 1.0);
             col = mix(col, vec3(0.86, 0.9, 0.95) * (uAmbient + 0.35), uWinter * 0.14 * smoothstep(0.6, 1.0, sh) * smoothstep(0.35, 1.0, vY));
             gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
@@ -1059,7 +1101,11 @@ function Ferns({ live, shared, count, grass = false }: { live: LivePalette; shar
             vec4 t = texture2D(uTex, vUv);
             if (t.a < 0.38) discard;
             if (uGrass > 0.5) {
-              vec3 g = uFern * (0.35 + 0.8 * t.r) * (0.8 + 0.4 * vSeed);
+              vec3 gr = uFern * vec3(1.0 + (t.b - 0.5) * 0.25, 1.0, 1.0 - (t.b - 0.5) * 0.4);
+              // dry straw blades through the green, more of them in winter
+              float dry = max(t.g, step(0.55, t.b) * uWinter * 0.8);
+              gr = mix(gr, vec3(0.6, 0.52, 0.34) * (uAmbient * 0.6 + 0.45), dry * 0.85);
+              vec3 g = gr * (0.3 + 0.85 * t.r) * (0.8 + 0.4 * vSeed);
               g *= uAmbient * 1.4 + 0.25;
               vec3 Vg = normalize(vWorld - cameraPosition);
               g += uSunColor * uFern * pow(max(dot(Vg, uSunDir), 0.0), 3.0) * 0.8 * vUv.y;

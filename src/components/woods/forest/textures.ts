@@ -116,41 +116,50 @@ export function makeLeafTexture(size = 512) {
  * round shrub. RGB holds shading (0 = deep inside the clump, 1 = sunlit outer
  * leaves), alpha holds coverage.
  */
-export function makeFoliageTexture(size = 512) {
+export function makeFoliageTexture(size = 1024) {
   const c = document.createElement('canvas');
   c.width = size * 3;
   c.height = size;
   const g = c.getContext('2d')!;
-  g.fillStyle = 'rgba(0,0,0,0)';
-  g.fillRect(0, 0, c.width, c.height);
+  g.clearRect(0, 0, c.width, c.height);
+  const rg = rng(777);
 
+  // red = how lit the leaf is, green = a per-leaf random value (hue and the aspen shimmer),
+  // blue = how lit the leaf is again (kept for older shaders)
   const leaf = (x: number, y: number, L: number, rot: number, v: number, round = false) => {
     g.save();
     g.translate(x, y);
     g.rotate(rot);
-    const lv = Math.round(v * 255);
-    // green channel carries a per-leaf random value, used for the aspen shimmer
-    g.fillStyle = `rgb(${lv},${Math.round(Math.random() * 255)},${lv})`;
+    const lv = Math.round(Math.max(0, Math.min(1, v)) * 255);
+    g.fillStyle = `rgb(${lv},${Math.round(rg() * 255)},${lv})`;
     g.beginPath();
     if (round) {
-      // aspen: a rounded heart-shaped leaf with a fine point
       g.moveTo(L, 0);
       g.bezierCurveTo(L * 0.4, -L * 0.95, -L * 0.9, -L * 0.75, -L * 0.75, 0);
       g.bezierCurveTo(-L * 0.9, L * 0.75, L * 0.4, L * 0.95, L, 0);
     } else {
       g.moveTo(-L, 0);
-      g.quadraticCurveTo(-L * 0.1, -L * 0.52, L, 0);
-      g.quadraticCurveTo(-L * 0.1, L * 0.52, -L, 0);
+      g.bezierCurveTo(-L * 0.35, -L * 0.62, L * 0.45, -L * 0.42, L, 0);
+      g.bezierCurveTo(L * 0.45, L * 0.42, -L * 0.35, L * 0.62, -L, 0);
     }
     g.fill();
-    // midrib, slightly darker
-    g.strokeStyle = `rgba(0,0,0,0.25)`;
-    g.lineWidth = Math.max(0.6, L * 0.06);
+    // one half of each leaf a touch darker, as if folded along the midrib
+    g.fillStyle = 'rgba(0,0,0,0.16)';
     g.beginPath();
-    g.moveTo(-L * 0.9, 0);
-    g.lineTo(L * 0.85, 0);
-    g.stroke();
+    g.moveTo(-L, 0);
+    g.bezierCurveTo(-L * 0.35, L * 0.62, L * 0.45, L * 0.42, L, 0);
+    g.closePath();
+    g.fill();
     g.restore();
+  };
+  const twig = (x0: number, y0: number, x1: number, y1: number, w: number) => {
+    g.strokeStyle = 'rgb(40,90,40)';
+    g.lineWidth = w;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.quadraticCurveTo((x0 + x1) / 2 + (rg() - 0.5) * w * 6, (y0 + y1) / 2 + (rg() - 0.5) * w * 6, x1, y1);
+    g.stroke();
   };
 
   for (let cell = 0; cell < 3; cell++) {
@@ -159,67 +168,100 @@ export function makeFoliageTexture(size = 512) {
     const cx = ox + size / 2;
     const cy = size / 2;
     const pts: { x: number; y: number; L: number; rot: number; v: number; round?: boolean }[] = [];
+    const twigs: [number, number, number, number, number][] = [];
     if (cell === 0) {
-      // a spray: several twigs fanning out, leaves along them
-      const twigs = 7;
-      for (let t = 0; t < twigs; t++) {
-        const ang = -Math.PI / 2 + (t / (twigs - 1) - 0.5) * 2.6 + (r() - 0.5) * 0.3;
-        const len = size * (0.24 + r() * 0.14);
-        const steps = 16;
-        for (let i = 2; i < steps; i++) {
+      // a leafy bough: twigs fanning out and forking, small leaves crowding the tips
+      const n = 9;
+      for (let t = 0; t < n; t++) {
+        const ang = -Math.PI / 2 + (t / (n - 1) - 0.5) * 2.7 + (r() - 0.5) * 0.35;
+        const len = size * (0.26 + r() * 0.14);
+        const bx0 = cx + (r() - 0.5) * size * 0.04;
+        const by0 = cy + size * 0.2;
+        twigs.push([bx0, by0, bx0 + Math.cos(ang) * len, by0 + Math.sin(ang) * len * 0.9, size * 0.004]);
+        const steps = 26;
+        for (let i = 3; i < steps; i++) {
           const k = i / steps;
-          const bx = cx + Math.cos(ang) * len * k + (r() - 0.5) * 8;
-          const by = cy + size * 0.16 + Math.sin(ang) * len * k * 0.9 + (r() - 0.5) * 8;
-          for (let j = 0; j < 3; j++) {
-            const side = j === 0 ? -1 : j === 1 ? 1 : 0;
-            const L = size * (0.028 + r() * 0.022) * (1 - k * 0.35);
-            const a = ang + side * (0.9 + r() * 0.4);
-            const d = L * 1.2;
-            const lx = bx + Math.cos(a) * d;
-            const ly = by + Math.sin(a) * d;
-            const lit = 0.35 + 0.65 * (1 - (ly - ox * 0) / size) * 0.7 + k * 0.25;
-            pts.push({ x: lx, y: ly, L, rot: a + (r() - 0.5) * 0.5, v: Math.min(1, lit * (0.75 + r() * 0.35)) });
+          const bx = bx0 + Math.cos(ang) * len * k;
+          const by = by0 + Math.sin(ang) * len * k * 0.9;
+          const per = 2 + Math.floor(r() * 3);
+          for (let j = 0; j < per; j++) {
+            const L = size * (0.014 + r() * 0.012) * (1 - k * 0.3);
+            const a = ang + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.9);
+            const d = L * (0.9 + r() * 0.8);
+            const lx = bx + Math.cos(a) * d + (r() - 0.5) * L;
+            const ly = by + Math.sin(a) * d + (r() - 0.5) * L;
+            const lit = 0.3 + 0.45 * (1 - (ly - cy + size * 0.4) / (size * 0.8)) + k * 0.25;
+            pts.push({ x: lx, y: ly, L, rot: a + (r() - 0.5) * 0.6, v: lit * (0.7 + r() * 0.45) });
           }
         }
       }
     } else if (cell === 2) {
-      // aspen: loose clusters of round leaves on slender stalks
-      for (let i = 0; i < 520; i++) {
+      // aspen: loose bunches of round leaves on slender stalks, sky between the bunches
+      const bunches = 13;
+      for (let b = 0; b < bunches; b++) {
         const a = r() * Math.PI * 2;
-        const d = Math.pow(r(), 0.7);
-        const x = cx + Math.cos(a) * d * size * 0.42;
-        const y = cy + Math.sin(a) * d * size * 0.4;
-        const L = size * (0.026 + r() * 0.016);
-        const top = 1 - (y - cy + size * 0.4) / (size * 0.8);
-        const v = 0.25 + 0.5 * top + 0.3 * d;
-        pts.push({ x, y, L, rot: r() * Math.PI * 2, v: Math.min(1, v * (0.8 + r() * 0.3)), round: true });
+        const d = Math.pow(r(), 0.6) * size * 0.32;
+        const bx = cx + Math.cos(a) * d;
+        const by = cy + Math.sin(a) * d * 0.95;
+        const br = size * (0.07 + r() * 0.06);
+        twigs.push([cx + (bx - cx) * 0.3, cy + (by - cy) * 0.3 + size * 0.08, bx, by, size * 0.003]);
+        const m = 60 + Math.floor(r() * 40);
+        for (let i = 0; i < m; i++) {
+          const aa = r() * Math.PI * 2;
+          const dd = Math.pow(r(), 0.7) * br;
+          const x = bx + Math.cos(aa) * dd;
+          const y = by + Math.sin(aa) * dd;
+          const L = size * (0.014 + r() * 0.01);
+          const top = 1 - (y - by + br) / (2 * br);
+          const v = 0.2 + 0.4 * top + 0.25 * (dd / br) + 0.2 * (1 - (y - cy + size * 0.4) / (size * 0.8));
+          pts.push({ x, y, L, rot: r() * Math.PI * 2, v: v * (0.8 + r() * 0.35), round: true });
+        }
       }
     } else {
-      // a dense dome: leaves fill an ellipse, lit from above
-      for (let i = 0; i < 1500; i++) {
+      // a bush or crown: a dark leafy heart, then dozens of twigs reaching out and up
+      // from it with leaves crowding their tips, so the outline is ragged and full of gaps
+      for (let i = 0; i < 1300; i++) {
         const a = r() * Math.PI * 2;
         const d = Math.sqrt(r());
-        const x = cx + Math.cos(a) * d * size * 0.44;
-        const y = cy + size * 0.06 + Math.sin(a) * d * size * 0.36;
-        if (y > size * 0.86) continue;
-        const L = size * (0.02 + r() * 0.02);
-        const top = 1 - (y - cy + size * 0.36) / (size * 0.72);
-        const rim = d;
-        const v = 0.18 + 0.5 * top + 0.35 * rim * rim;
-        pts.push({ x, y, L, rot: r() * Math.PI * 2, v: Math.min(1, v * (0.8 + r() * 0.3)) });
+        const x = cx + Math.cos(a) * d * size * 0.27;
+        const y = cy + size * 0.08 + Math.sin(a) * d * size * 0.2;
+        pts.push({ x, y, L: size * (0.012 + r() * 0.01), rot: r() * 6.283, v: 0.08 + 0.22 * r() + 0.12 * (1 - Math.sin(a) * d) });
+      }
+      for (let i = 0; i < 70; i++) {
+        const a = -Math.PI * 0.5 + (r() - 0.5) * Math.PI * 1.55;
+        const x0 = cx + (r() - 0.5) * size * 0.2;
+        const y0 = cy + size * 0.14 + (r() - 0.5) * size * 0.08;
+        const len = size * (0.2 + r() * 0.2) * (1 - Math.max(0, Math.sin(a)) * 0.5);
+        const x1 = x0 + Math.cos(a) * len;
+        const y1 = y0 + Math.sin(a) * len * 0.85;
+        if (r() < 0.5) twigs.push([x0 + (x1 - x0) * 0.4, y0 + (y1 - y0) * 0.4, x1, y1, size * 0.0025]);
+        const up = 0.5 - Math.sin(a) * 0.5; // 1 pointing up, 0 pointing down
+        for (let k = 0.3; k <= 1.0; k += 0.035 + r() * 0.03) {
+          const per = k > 0.7 ? 3 : 2;
+          for (let j = 0; j < per; j++) {
+            const L = size * (0.011 + r() * 0.011) * (1.1 - k * 0.3);
+            const s2 = r() < 0.5 ? -1 : 1;
+            const aa = a + s2 * (0.5 + r() * 0.9);
+            pts.push({
+              x: x0 + (x1 - x0) * k + Math.cos(aa) * L * 1.1,
+              y: y0 + (y1 - y0) * k + Math.sin(aa) * L * 1.1,
+              L,
+              rot: aa + (r() - 0.5) * 0.7,
+              v: (0.2 + 0.35 * k + 0.35 * up * k) * (0.75 + r() * 0.45),
+            });
+          }
+        }
       }
     }
     // keep every leaf well inside its cell so clusters never show a straight edge
     const inside = pts.filter((p) => Math.hypot(p.x - cx, p.y - cy) + p.L < size * 0.47);
-    pts.length = 0;
-    pts.push(...inside);
-    // draw deep leaves first so the lit ones sit on top
-    pts.sort((p, q) => p.v - q.v);
+    inside.sort((p, q) => p.v - q.v);
     g.save();
     g.beginPath();
     g.rect(ox + 2, 2, size - 4, size - 4);
     g.clip();
-    for (const p of pts) leaf(p.x, p.y, p.L, p.rot, p.v, p.round);
+    for (const t of twigs) twig(...t);
+    for (const p of inside) leaf(p.x, p.y, p.L, p.rot, p.v, p.round);
     g.restore();
   }
   const tex = new THREE.CanvasTexture(c);
@@ -231,25 +273,44 @@ export function makeFoliageTexture(size = 512) {
 
 /** Tufts of grass and clover, white on transparent, brightness rising to the tips. */
 export function makeGrassTexture(size = 256) {
+  // red = brightness (dark at the root, lit at the tip), green = how dry the blade is,
+  // blue = a per-blade random value for its shade of green
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
   const r = rng(55);
-  for (let i = 0; i < 70; i++) {
-    const x0 = size * (0.2 + r() * 0.6);
-    const h = size * (0.45 + r() * 0.5);
-    const lean = (r() - 0.5) * size * 0.5;
-    const w = size * (0.012 + r() * 0.012);
-    const grd = g.createLinearGradient(0, size, 0, size - h);
+  const blades = 150;
+  for (let i = 0; i < blades; i++) {
+    const x0 = size * (0.22 + r() * 0.56);
+    const h = size * (0.3 + Math.pow(r(), 0.6) * 0.66);
+    const lean = (r() - 0.5) * size * 0.6 * (x0 / size - 0.5 + (r() - 0.5) * 0.6) * 2.2;
+    const w = size * (0.007 + r() * 0.009);
+    const dry = r() < 0.22 ? 255 : 0;
+    const hue = Math.round(r() * 255);
     const v = 0.55 + r() * 0.45;
-    grd.addColorStop(0, `rgba(${Math.round(v * 120)},${Math.round(v * 120)},${Math.round(v * 120)},1)`);
-    grd.addColorStop(1, `rgba(${Math.round(v * 255)},${Math.round(v * 255)},${Math.round(v * 255)},1)`);
+    const grd = g.createLinearGradient(0, size, 0, size - h);
+    grd.addColorStop(0, `rgb(${Math.round(v * 70)},${dry},${hue})`);
+    grd.addColorStop(0.5, `rgb(${Math.round(v * 170)},${dry},${hue})`);
+    grd.addColorStop(1, `rgb(${Math.round(v * 255)},${dry},${hue})`);
     g.fillStyle = grd;
     g.beginPath();
     g.moveTo(x0 - w, size);
     g.quadraticCurveTo(x0 + lean * 0.3, size - h * 0.6, x0 + lean, size - h);
     g.quadraticCurveTo(x0 + lean * 0.3 + w, size - h * 0.55, x0 + w, size);
     g.fill();
+    // now and then a seed head on a tall stalk
+    if (h > size * 0.8 && r() < 0.25) {
+      g.save();
+      g.translate(x0 + lean, size - h);
+      g.rotate(Math.atan2(lean, h) * 0.6);
+      g.fillStyle = `rgb(${Math.round(v * 230)},255,${hue})`;
+      for (let k = 0; k < 7; k++) {
+        g.beginPath();
+        g.ellipse((r() - 0.5) * w * 2, k * size * 0.012, w * 0.9, size * 0.011, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.generateMipmaps = true;
@@ -651,3 +712,88 @@ export function makeDotTexture(size = 64) {
 }
 
 export { rng };
+
+/**
+ * A fir bough seen from above, base at the left and tip at the right: a stem, side shoots
+ * fanning forward, and needles crowding every shoot. Red = how lit, green = random,
+ * blue = fresh growth at the tips.
+ */
+export function makeBoughTexture(w = 512, h = 256) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, w, h);
+  g.lineCap = 'round';
+  const r = rng(4242);
+  const cy = h / 2;
+  const half = (u: number) => h * 0.46 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.1) / 0.92))), 0.75) * (u < 0.1 ? 0 : 1);
+  const stemY = (u: number) => cy + Math.sin(u * 4.0) * h * 0.02;
+  const needle = (x: number, y: number, a: number, L: number, lit: number, fresh: number) => {
+    g.strokeStyle = `rgb(${Math.round(Math.min(1, lit) * 255)},${Math.round(r() * 255)},${Math.round(fresh * 255)})`;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L);
+    g.stroke();
+  };
+  // a few dead twigs on the shaded inner part of the bough
+  g.lineWidth = 1.5;
+  for (let i = 0; i < 14; i++) {
+    const u = 0.04 + r() * 0.3;
+    const x = u * w;
+    const s = r() < 0.5 ? -1 : 1;
+    const L = h * (0.08 + r() * 0.12);
+    g.strokeStyle = `rgb(${40 + Math.round(r() * 30)},${Math.round(r() * 255)},0)`;
+    g.beginPath();
+    g.moveTo(x, stemY(u));
+    g.lineTo(x + L * 0.7, stemY(u) + s * L);
+    g.stroke();
+  }
+  // the stem
+  g.lineWidth = 5;
+  g.strokeStyle = 'rgb(55,128,0)';
+  g.beginPath();
+  for (let u = 0; u <= 0.97; u += 0.02) g.lineTo(u * w, stemY(u));
+  g.stroke();
+  // side shoots, each a little fan of needles; drawn back to front so the tips sit on top
+  const shoots: { u: number; s: number }[] = [];
+  for (let u = 0.14; u < 0.95; u += 0.022 + r() * 0.01) {
+    shoots.push({ u, s: -1 }, { u: u + 0.012, s: 1 });
+  }
+  for (const sh of shoots) {
+    const x0 = sh.u * w;
+    const y0 = stemY(sh.u);
+    const reach = half(sh.u + 0.05) * (0.8 + r() * 0.3);
+    const a = sh.s * (0.95 + r() * 0.25); // angled forward, toward the tip
+    const L = reach / Math.sin(Math.abs(a));
+    const steps = Math.max(4, Math.round(L / 3.2));
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgb(60,128,0)';
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x0 + Math.cos(a) * L, y0 + Math.sin(a) * L);
+    g.stroke();
+    g.lineWidth = 2.6;
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps;
+      const px = x0 + Math.cos(a) * L * k;
+      const py = y0 + Math.sin(a) * L * k;
+      const fresh = Math.max(0, (k - 0.72) / 0.28) * Math.max(0, (sh.u - 0.5) / 0.5) * (0.6 + r() * 0.4);
+      const lit = 0.3 + 0.35 * k + 0.25 * sh.u + (r() - 0.5) * 0.25;
+      const nl = h * (0.035 + r() * 0.02) * (1 - k * 0.25);
+      for (const side of [-1, 1]) needle(px, py, a + side * (0.75 + r() * 0.35) * 1 - 0.2 * sh.s, nl, lit, fresh);
+    }
+  }
+  // needles along the stem itself near the tip
+  g.lineWidth = 1.9;
+  for (let u = 0.6; u < 0.99; u += 0.006) {
+    const x = u * w;
+    const y = stemY(u);
+    for (const side of [-1, 1]) needle(x, y, side * (0.7 + r() * 0.4), h * (0.03 + r() * 0.015), 0.6 + 0.35 * r(), Math.max(0, (u - 0.85) / 0.15));
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
+  return tex;
+}
