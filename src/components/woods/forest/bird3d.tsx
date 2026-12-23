@@ -338,35 +338,30 @@ export function Jay3D({ shared }: { shared: Shared }) {
   // however fast you come, it is off the stump before you are close to it
   const keys: [number, number][] = [
     [0, 0],
-    [TRIGGER - (JAY_PERCH.z + 7), UP],
+    [TRIGGER - (JAY_PERCH.z + 9), UP],
   ];
-  const ALONG = 13, // metres it flies up the trail
-    GONE = 24;
-  const GAP = 4;
-  const flight = useRef({ s: 0, last: -1 });
+  // then it takes off across the trail ahead of you, right to left, side-on; and a little
+  // further on it comes back down the trail straight at you and skims past overhead
+  const CROSS = 2.8;
+  const PASS_Z = JAY_PERCH.z - 9; // where you are when it comes at you
+  const PASS = 3.0;
+  const st2 = useCrossing(PASS_Z);
   const phase = useRef(0);
 
   useFrame(({ camera }, dt) => {
     const P = parts;
     HOLD.bird = null;
-    const t = crossingTime(st.current, camera.position.z, dt, keys);
-    const F = flight.current;
-    if (t < 0) F.last = -1;
-    if (F.last < 0 && t >= 0) F.s = 0;
-    F.last = t;
-    acornOnStump.visible = t < FLY + LOOK + PECK * 0.6;
-    const d = Math.min(dt, 0.05);
-    if (t >= UP) {
-      // the flight: quick to get going, and never letting you close in
-      // it leads you up the trail, a few metres ahead and slowly drawing away; it never
-      // lets you close in, and once far enough along it banks off at its own pace
-      const k = t - UP;
-      const lead = JAY_PERCH.z - (camera.position.z - (GAP + 1 + k * 0.9));
-      const want = F.s < ALONG ? Math.max(lead, F.s + 1.3 * d) : F.s + 5.5 * d;
-      F.s = Math.max(F.s, Math.min(want, F.s + 7.5 * d));
-      F.s = Math.max(F.s, JAY_PERCH.z - (camera.position.z - GAP));
+    let t = crossingTime(st.current, camera.position.z, dt, keys);
+    let t2 = crossingTime(st2.current, camera.position.z, dt, [[0, 0]]);
+    if (process.env.NODE_ENV !== 'production') {
+      // for checking the flights frame by frame while developing
+      const o = (window as unknown as { __jayT?: [number, number] }).__jayT;
+      if (o) [t, t2] = o;
     }
-    if (t < 0 || F.s > GONE) {
+    acornOnStump.visible = t < FLY + LOOK + PECK * 0.6;
+    const crossing = t >= 0 && t < UP + CROSS;
+    const passing = !crossing && t2 >= 0 && t2 < PASS;
+    if (!crossing && !passing) {
       P.root.visible = false;
       shadowMat.uniforms.uOpacity.value = 0;
       return;
@@ -432,30 +427,53 @@ export function Jay3D({ shared }: { shared: Shared }) {
         crest = 0.8;
         if (u > 0.6) P.acornHeld.visible = true;
       }
-    } else {
-      // up off the stump and away along the trail ahead of you, low over the path,
-      // then a bank to the left and up into the trees
-      const at = (s: number) => {
-        const z = JAY_PERCH.z - s;
-        const c = PATH_JS(z);
-        const onPath = ease(clamp01(s / 3.5));
-        const veer = ease(clamp01((s - ALONG) / (GONE - ALONG)));
-        const x = stumpX + (c + 0.3 - stumpX) * onPath - 7 * veer;
-        const y = top + FEET * JAY_SCALE + 1.2 * ease(clamp01(s / 4)) + Math.sin(s * 0.9) * 0.12 + 5 * veer * veer;
-        return new THREE.Vector3(x, y, z);
+    } else if (crossing) {
+      // up off the stump and across the trail ahead of you, rising to the left into the trees,
+      // so you see it side-on, wings and tail spread
+      const u = clamp01((t - UP) / CROSS);
+      const sAt = (v: number) => v * (0.55 + 0.45 * v);
+      const a = perch;
+      // it crosses a few metres in front of you, wherever you are by then, and away left
+      const cam = camera.position;
+      const e = new THREE.Vector3(cam.x - 6.5, cam.y + 1.3, Math.min(cam.z - 3.2, JAY_PERCH.z + 2));
+      const c = a.clone().add(e).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.2, 0.6));
+      const bez = (v: number) => {
+        const q = sAt(v);
+        return a.clone().multiplyScalar((1 - q) * (1 - q)).add(c.clone().multiplyScalar(2 * q * (1 - q))).add(e.clone().multiplyScalar(q * q));
       };
-      pos = at(F.s);
-      const nxt = at(F.s + 0.3);
+      pos = bez(u);
+      const nxt = bez(Math.min(1, u + 0.02));
+      if (u > 0.98) nxt.add(pos.clone().sub(bez(0.96)));
       yaw = Math.atan2(-(nxt.z - pos.z), nxt.x - pos.x);
-      const k = t - UP;
-      pitch = 0.35 * (1 - clamp01(k / 0.6)) + clamp01((F.s - ALONG) / 4) * 0.2;
-      // flap hard to get going, then the jay's way: a few beats and a short glide
-      const cruise = clamp01(k / 1.2);
-      flap = 1 - cruise * (Math.sin(t * 2.6) > 0.55 ? 1 : 0);
-      wingUp = 0.15;
+      pitch = 0.4 * (1 - clamp01(u / 0.3)) + 0.12;
+      // hard beats to get off the stump, then a jay's rhythm: a few beats and a glide
+      flap = u < 0.35 ? 1 : Math.sin(u * 14.0) > 0.2 ? 1 : 0;
+      wingUp = 0.2;
       rate = 10;
       crest = 0.6;
       P.acornHeld.visible = true;
+    } else {
+      // back it comes, down the trail toward you at head height, and skims past just over
+      // your right shoulder
+      const u = clamp01(t2 / PASS);
+      const cam = camera.position;
+      const off = (v: number) =>
+        new THREE.Vector3(
+          0.35 + 0.9 * (1 - v) * (1 - v) + Math.sin(v * 3.0) * 0.2,
+          0.75 - 0.45 * ease(clamp01(v / 0.85)) + 0.35 * Math.max(0, v - 0.85) / 0.15,
+          -15 + 18 * v * (0.7 + 0.3 * v)
+        );
+      pos = cam.clone().add(off(u));
+      pos.x += PATH_JS(pos.z) - cam.x;
+      const nxt = cam.clone().add(off(Math.min(1, u + 0.02)));
+      nxt.x += PATH_JS(nxt.z) - cam.x;
+      yaw = Math.atan2(-(nxt.z - pos.z), nxt.x - pos.x);
+      pitch = -0.08;
+      flap = u < 0.55 || u > 0.8 ? 1 : 0;
+      wingUp = 0.18;
+      rate = 11;
+      crest = 0.45;
+      P.acornHeld.visible = false;
     }
 
     phase.current += Math.min(dt, 0.05) * rate * Math.PI * 2;
@@ -477,7 +495,7 @@ export function Jay3D({ shared }: { shared: Shared }) {
       w.arm.rotation.set(-w.side * armA, flap > 0 ? -0.25 * Math.max(0, beat) * w.side : 0, 0, 'XYZ');
       w.hand.rotation.set(-w.side * handA, 0, 0);
     }
-    const fade = Math.min(1, t / 0.3, (GONE - F.s) / 2);
+    const fade = crossing ? Math.min(1, t / 0.3) : 1;
     const height = pos.y - top;
     const onStumpShadow = perched ? 1 : clamp01(1 - Math.abs(height) / 1.2);
     shadowMat.uniforms.uOpacity.value = 0.4 * fade * onStumpShadow;

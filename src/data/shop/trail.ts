@@ -19,12 +19,8 @@ export interface TrailFind {
   side: -1 | 1;
 }
 
-export const trailFinds: TrailFind[] = [
-  { kind: 'tea', slug: 'first-light', z: -6, side: 1 },
-  { kind: 'crystal', slug: 'amethyst-point', z: -55, side: -1 },
-  { kind: 'tea', slug: 'moss-and-moon', z: -86, side: 1 },
-  { kind: 'crystal', slug: 'labradorite', z: -124, side: 1 },
-];
+// Ben (Dec 23 2026): no products set out on the trail. Add entries here to bring them back.
+export const trailFinds: TrailFind[] = [];
 
 export const hiddenDetail = {
   carving: {

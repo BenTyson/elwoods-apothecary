@@ -11,6 +11,7 @@ import { Blooms, Webs } from './bloom';
 import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
+import { TeaTable } from './teatable';
 import { Cottage, type EntryState } from './cottage';
 import { AP, FLOOR, IN_AP, toWorld } from './cottage-kit';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
@@ -82,6 +83,7 @@ function Forest({ progress, gather, finds, entry, winter, quality = 'high' }: Fo
         <Fox3D shared={shared} />
         <Jay3D shared={shared} />
         <Finds shared={shared} anchors={finds} />
+        <TeaTable shared={shared} />
         <Butterflies live={live} shared={shared} count={Math.round(70 * scale)} />
         <Mushrooms live={live} shared={shared} count={Math.round(260 * scale)} />
         <Mist live={live} shared={shared} />

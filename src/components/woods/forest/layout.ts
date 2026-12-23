@@ -43,7 +43,18 @@ export function nearJayStump(x: number, z: number, pad = 0) {
 /** Products set out along the trail (see src/data/shop/trail.ts), just off its edge. */
 export const FIND_OFF = { tea: 1.6, crystal: 1.85 } as const;
 export const FIND_SPOTS = trailFinds.map((f) => ({ ...f, x: PATH_JS(f.z) + f.side * FIND_OFF[f.kind] }));
+/** A little table set for tea, just off the trail on the left, while it is still day. */
+export const TEA_TABLE = (() => {
+  const z = -17;
+  return { x: PATH_JS(z) - 1.85, z, top: 0.72 };
+})();
 export function nearFind(x: number, z: number, pad = 0) {
+  if (Math.hypot(x - TEA_TABLE.x, z - TEA_TABLE.z) < 1.25 + pad) return true;
+  {
+    // keep a low sightline to it from the trail
+    const dz = z - TEA_TABLE.z;
+    if (dz > -0.4 - pad && dz < 3.2 + pad && x > TEA_TABLE.x - pad && x < PATH_JS(z) + pad) return true;
+  }
   return FIND_SPOTS.some((f) => {
     if (Math.hypot(x - f.x, z - f.z) < 0.95 + pad) return true;
     // a low sightline from the trail
