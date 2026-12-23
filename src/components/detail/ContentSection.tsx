@@ -9,8 +9,8 @@ interface ContentSectionProps {
 
 export function ContentSection({ id, title, children, className }: ContentSectionProps) {
   return (
-    <section id={id} className={cn('scroll-mt-24', className)}>
-      <h2 className="mb-6 text-2xl font-semibold text-gray-100 md:text-3xl">
+    <section id={id} className={cn('scroll-mt-32', className)}>
+      <h2 className="mb-6 flex items-center gap-4 font-display text-3xl font-normal italic text-cream md:text-4xl">
         {title}
       </h2>
       {children}

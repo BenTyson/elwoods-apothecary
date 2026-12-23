@@ -52,7 +52,7 @@ export function MobileTOC({ items }: MobileTOCProps) {
     <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 lg:hidden">
       {/* Expanded menu */}
       {isOpen && (
-        <div className="mb-2 w-64 overflow-hidden rounded-xl border border-gray-700 bg-gray-900/95 shadow-2xl backdrop-blur-sm">
+        <div className="mb-2 w-64 overflow-hidden rounded-3xl border border-cream/15 bg-[#0d1813]/95 shadow-2xl backdrop-blur-xl">
           <div className="max-h-72 overflow-y-auto p-2">
             {items.map((item) => (
               <button
@@ -75,12 +75,12 @@ export function MobileTOC({ items }: MobileTOCProps) {
       {/* Pill button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 rounded-full border border-gray-700 bg-gray-900/95 px-4 py-2.5 shadow-2xl backdrop-blur-sm transition-colors hover:border-gray-600"
+        className="flex items-center gap-2 rounded-full border border-cream/15 bg-[#0d1813]/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl transition-colors hover:border-cream/30"
       >
         <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
         </svg>
-        <span className="max-w-[160px] truncate text-sm text-gray-300">
+        <span className="max-w-[160px] truncate font-display text-base italic text-cream/85">
           {activeLabel}
         </span>
         <svg

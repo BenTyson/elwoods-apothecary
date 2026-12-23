@@ -4,6 +4,7 @@ import { getAllPlants, getPlantById, formatLabel } from '@/lib/data';
 import { Pill, getSystemVariant } from '@/components/ui/Pill';
 import { Callout } from '@/components/ui/Callout';
 import { HeroPlaceholder } from '@/components/detail/HeroPlaceholder';
+import { plantBotanical } from '@/lib/roots';
 import { QuickInfoBar } from '@/components/detail/QuickInfoBar';
 import { TableOfContents, type TOCItem } from '@/components/detail/TableOfContents';
 import { MobileTOC } from '@/components/detail/MobileTOC';
@@ -70,11 +71,12 @@ export default async function PlantPage({ params }: { params: Promise<{ slug: st
       {/* Hero */}
       <HeroPlaceholder
         variant="plant"
+        botanical={plantBotanical(plant.id)}
         name={plant.commonName}
         subtitle={plant.latinName}
         meta={otherNamesStr}
         pills={
-          <span className="text-sm text-accent-400">{plant.family}</span>
+          <span className="label-caps text-woods-blue">{plant.family}</span>
         }
       />
 
@@ -92,7 +94,7 @@ export default async function PlantPage({ params }: { params: Promise<{ slug: st
       <div className="mx-auto max-w-5xl px-6 py-12">
         <div className="flex gap-12">
           {/* Sidebar TOC */}
-          <aside className="w-48 flex-shrink-0">
+          <aside className="hidden w-48 flex-shrink-0 lg:block">
             <TableOfContents items={tocItems} />
           </aside>
 
