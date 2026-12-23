@@ -36,7 +36,9 @@ export function Pines({ live, shared, trunks }: { live: LivePalette; shared: Sha
         const y = base + (top - base) * Math.pow(k, 0.92);
         const rad = R * Math.pow(1 - k, 0.85) + 0.35;
         const h = ((top - base) / n) * (1.9 - k * 0.5);
-        out.push({ x: t.x, y: y - h * 0.15, z: t.z, rad: full ? rad * 0.62 : rad, h, seed: r(), core: full ? 1 : 0 });
+        const seedT = r();
+        // (under real boughs, the lowest dark core would stand on the ground like a tent)
+        if (!(full && i === 0)) out.push({ x: t.x, y: y - h * 0.15, z: t.z, rad: full ? rad * 0.62 : rad, h, seed: seedT, core: full ? 1 : 0 });
         if (!full) continue;
         // two whorls of boughs per tier, the upper one shorter, overlapping like shingles
         for (let wv = 0; wv < 2; wv++) {
