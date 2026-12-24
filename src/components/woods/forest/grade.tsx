@@ -58,9 +58,9 @@ export function Grade({ quality, entry }: { quality: 'high' | 'low'; entry?: Rea
   );
 }
 
-// Ben's Mac (Chrome, Dec 23 2026) drew this pass near-black, so it stays off
-// unless the address asks for it with ?fx=1, and any error falls back to the
-// plain view.
+// Ben's Mac (Chrome) drew the first version near-black on Dec 23 2026; he
+// checked this one on Dec 24 and it is on by default. ?fx=0 turns it off, and
+// any error falls back to the plain view.
 class FxBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -70,7 +70,7 @@ class FxBoundary extends Component<{ children: ReactNode }, { failed: boolean }>
 export function OptInGrade(props: { quality: 'high' | 'low'; entry?: React.MutableRefObject<EntryState> }) {
   // Rendered inside the Canvas, so this only ever runs in the browser.
   const [on] = useState(() => {
-    try { return new URLSearchParams(window.location.search).get('fx') === '1'; } catch { return false; }
+    try { return new URLSearchParams(window.location.search).get('fx') !== '0'; } catch { return true; }
   });
   if (!on) return null;
   return <FxBoundary><Grade {...props} /></FxBoundary>;
