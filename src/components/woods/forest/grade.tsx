@@ -4,7 +4,7 @@
 // the low sun, a film-like roll-off in the highlights, a touch of contrast and split
 // toning (cool shadows, warm lights), a soft vignette and a whisper of grain, the way a
 // camera would see the woods.
-import { useMemo } from 'react';
+import { Component, useMemo, useState, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { EffectComposer, Bloom, N8AO, Vignette } from '@react-three/postprocessing';
@@ -56,4 +56,22 @@ export function Grade({ quality, entry }: { quality: 'high' | 'low'; entry?: Rea
       <Vignette offset={0.34} darkness={0.36} />
     </EffectComposer>
   );
+}
+
+// Ben's Mac (Chrome, Dec 23 2026) drew this pass near-black, so it stays off
+// unless the address asks for it with ?fx=1, and any error falls back to the
+// plain view.
+class FxBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+export function OptInGrade(props: { quality: 'high' | 'low'; entry?: React.MutableRefObject<EntryState> }) {
+  // Rendered inside the Canvas, so this only ever runs in the browser.
+  const [on] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('fx') === '1'; } catch { return false; }
+  });
+  if (!on) return null;
+  return <FxBoundary><Grade {...props} /></FxBoundary>;
 }

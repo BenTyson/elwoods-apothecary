@@ -12,6 +12,7 @@ import { Jay3D } from './bird3d';
 import { Fox3D } from './fox3d';
 import { Finds, type FindAnchor } from './finds';
 import { TeaTable } from './teatable';
+import { OptInGrade } from './grade';
 import { Cottage, type EntryState } from './cottage';
 import { AP, FLOOR, IN_AP, toWorld } from './cottage-kit';
 import { Bridge, BRIDGE, Creek, CreekStones } from './creek';
@@ -58,6 +59,7 @@ function Forest({ progress, gather, finds, entry, winter, quality = 'high' }: Fo
     <>
       <Driver live={live} shared={shared} progress={progress} entry={entry} />
       <Precompile />
+      <OptInGrade quality={quality} entry={entry} />
       <Sky live={live} shared={shared} />
       <Ground live={live} shared={shared} />
       <Trunks live={live} shared={shared} count={Math.round(1100 * scale)} />
