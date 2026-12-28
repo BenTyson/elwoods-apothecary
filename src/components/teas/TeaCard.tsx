@@ -3,6 +3,7 @@ import { Tea } from '@/types';
 import { Pill } from '@/components/ui/Pill';
 import { cn } from '@/lib/utils';
 import { formatLabel } from '@/lib/data';
+import { Botanical } from '@/components/woods/Botanical';
 
 interface TeaCardProps {
   tea: Tea;
@@ -36,26 +37,27 @@ function getCaffeineLabel(level: string) {
 
 export function TeaCard({ tea, className }: TeaCardProps) {
   return (
-    <Link href={`/browse/tea/${tea.id}`}>
+    <Link href={`/browse/tea/${tea.id}`} className="block h-full">
       <article
         className={cn(
-          'group relative overflow-hidden rounded-xl border border-gray-700 bg-gray-900 p-6 transition-colors duration-150',
-          'hover:border-gray-600 hover:bg-gray-800',
+          'specimen group relative flex h-full flex-col overflow-hidden rounded-[1.6rem] p-6 transition duration-500',
+          'hover:-translate-y-1',
           className
         )}
       >
+        <Botanical name="tealeaf" className="pointer-events-none absolute -right-4 -top-4 h-28 w-28 text-cream/10 transition duration-700 group-hover:rotate-6 group-hover:text-cream/20" />
         {/* Tea type + origin */}
         <div className="flex items-center gap-2">
           <Pill variant={getTeaTypeVariant(tea.teaType)}>
             {formatLabel(tea.teaType)}
           </Pill>
-          <span className="text-sm text-gray-400">
+          <span className="label-caps text-cream/45">
             {tea.origin.country}
           </span>
         </div>
 
         {/* Tea name */}
-        <h3 className="mt-2 text-2xl font-semibold text-gray-100 transition-colors group-hover:text-accent-400">
+        <h3 className="mt-3 font-display text-3xl leading-tight text-cream">
           {tea.name}
         </h3>
 
@@ -67,13 +69,13 @@ export function TeaCard({ tea, className }: TeaCardProps) {
         </div>
 
         {/* Overview excerpt */}
-        <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-gray-300">
+        <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-cream/60">
           {tea.content.overview}
         </p>
 
         {/* Learn more indicator */}
-        <div className="mt-4 flex items-center gap-1 text-sm font-medium text-accent-400 opacity-0 transition-opacity group-hover:opacity-100">
-          <span>Learn more</span>
+        <div className="mt-auto flex items-center gap-1 pt-5 label-caps text-lantern/80 transition group-hover:text-lantern">
+          <span>Read about it</span>
           <svg
             className="h-4 w-4 transition-transform group-hover:translate-x-1"
             fill="none"

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { Botanical } from '@/components/woods/Botanical';
 import { HerbCard } from '@/components/herbs/HerbCard';
 import { TeaCard } from '@/components/teas/TeaCard';
 import { Button } from '@/components/ui/Button';
@@ -204,61 +205,59 @@ export default function BrowsePage() {
     teaFilters.caffeineLevels.length > 0;
 
   return (
-    <div className="min-h-screen px-6 py-8">
+    <div className="herb-hero -mt-24 min-h-screen px-6 pb-24 pt-32 md:-mt-28 md:pt-40">
       <div className="mx-auto max-w-7xl">
         {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-4xl font-semibold text-gray-100 md:text-5xl">
-            The Herbarium
-          </h1>
-          <p className="mt-2 text-lg text-gray-400">
-            Explore our collection of medicinal plants, herbs, and teas
-          </p>
+        <div className="relative mb-10 flex flex-col items-start gap-8 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-2xl">
+            <p className="label-caps text-woods-blue">The Apothecary</p>
+            <h1 className="mt-4 font-display text-6xl font-light italic leading-[0.95] text-cream md:text-8xl">
+              The Herbarium
+            </h1>
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-cream/65">
+              Every plant we steep, studied the slow way. Pressed, labelled and written down: what it is, where it came
+              from, what it has been trusted with for centuries, and what the research says now.
+            </p>
+          </div>
+          <div className="pointer-events-none hidden shrink-0 items-end gap-2 text-cream/30 md:flex" aria-hidden>
+            <Botanical name="lavender" className="breathe h-36 w-20" />
+            <Botanical name="chamomile" className="breathe h-28 w-20 [animation-delay:-3s]" />
+            <Botanical name="mint" className="breathe h-32 w-20 [animation-delay:-6s]" />
+          </div>
         </div>
 
         {/* Tab Bar */}
-        <div className="mb-8 flex gap-1 rounded-lg border border-gray-700 bg-gray-900 p-1 sm:w-fit">
-          <button
-            onClick={() => setActiveTab('herbs')}
-            className={`rounded-md px-6 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'herbs'
-                ? 'bg-gray-800 text-gray-100'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Herbs
-            <span className="ml-2 text-xs text-gray-500">
-              {plants.length}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveTab('teas')}
-            className={`rounded-md px-6 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'teas'
-                ? 'bg-gray-800 text-gray-100'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Teas
-            <span className="ml-2 text-xs text-gray-500">
-              {allTeas.length}
-            </span>
-          </button>
+        <div className="mb-10 flex w-fit gap-1 rounded-full border border-cream/15 bg-black/20 p-1 backdrop-blur">
+          {([
+            ['herbs', 'Herbs', plants.length],
+            ['teas', 'Teas', allTeas.length],
+          ] as const).map(([id, label, n]) => (
+            <button
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`rounded-full px-6 py-2 label-caps transition ${
+                activeTab === id ? 'bg-cream/90 text-gray-950' : 'text-cream/65 hover:text-cream'
+              }`}
+            >
+              {label}
+              <span className={`ml-2 ${activeTab === id ? 'text-gray-950/50' : 'text-cream/35'}`}>{n}</span>
+            </button>
+          ))}
         </div>
 
         <div className="flex gap-8">
           {/* Filter Sidebar - Desktop */}
           <aside className="hidden w-72 flex-shrink-0 lg:block">
-            <div className="sticky top-24 rounded-xl border border-gray-700 bg-gray-900 p-6">
+            <div className="sticky top-28 rounded-[1.6rem] border border-cream/10 bg-black/20 p-6 backdrop-blur">
               {activeTab === 'herbs' ? (
                 <>
-                  <h2 className="mb-6 border-b border-gray-700 pb-2 text-sm font-semibold text-gray-100">
+                  <h2 className="mb-6 border-b border-cream/10 pb-3 font-display text-2xl italic text-cream">
                     Filter Herbs
                   </h2>
 
                   {/* Body Systems */}
                   <div className="mb-6">
-                    <h3 className="mb-3 text-xs font-medium text-gray-400">
+                    <h3 className="mb-3 label-caps text-cream/45">
                       Body Systems
                     </h3>
                     <div className="space-y-2">
@@ -281,7 +280,7 @@ export default function BrowsePage() {
 
                   {/* Preparation Types */}
                   <div className="mb-6">
-                    <h3 className="mb-3 text-xs font-medium text-gray-400">
+                    <h3 className="mb-3 label-caps text-cream/45">
                       Preparation Type
                     </h3>
                     <div className="space-y-2">
@@ -304,7 +303,7 @@ export default function BrowsePage() {
 
                   {/* Herbal Actions */}
                   <div className="mb-6">
-                    <h3 className="mb-3 text-xs font-medium text-gray-400">
+                    <h3 className="mb-3 label-caps text-cream/45">
                       Herbal Actions
                     </h3>
                     <div className="space-y-2">
@@ -337,13 +336,13 @@ export default function BrowsePage() {
                 </>
               ) : (
                 <>
-                  <h2 className="mb-6 border-b border-gray-700 pb-2 text-sm font-semibold text-gray-100">
+                  <h2 className="mb-6 border-b border-cream/10 pb-3 font-display text-2xl italic text-cream">
                     Filter Teas
                   </h2>
 
                   {/* Tea Type */}
                   <div className="mb-6">
-                    <h3 className="mb-3 text-xs font-medium text-gray-400">
+                    <h3 className="mb-3 label-caps text-cream/45">
                       Tea Type
                     </h3>
                     <div className="space-y-2">
@@ -366,7 +365,7 @@ export default function BrowsePage() {
 
                   {/* Caffeine Level */}
                   <div className="mb-6">
-                    <h3 className="mb-3 text-xs font-medium text-gray-400">
+                    <h3 className="mb-3 label-caps text-cream/45">
                       Caffeine Level
                     </h3>
                     <div className="space-y-2">
@@ -411,12 +410,12 @@ export default function BrowsePage() {
                   <div className="relative flex-1 sm:max-w-md">
                     <input
                       type="text"
-                      placeholder="Search herbs by name, use, or action..."
+                      placeholder="Search by name, use or action"
                       value={filters.search}
                       onChange={(e) =>
                         setFilters((prev) => ({ ...prev, search: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-gray-700 bg-gray-900 py-3 pl-12 pr-4 text-gray-100 placeholder-gray-500 transition-colors focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20"
+                      className="w-full rounded-full border border-cream/15 bg-black/25 py-3 pl-12 pr-4 text-cream placeholder-cream/35 backdrop-blur transition-colors focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20"
                     />
                     <svg
                       className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500"
@@ -430,7 +429,7 @@ export default function BrowsePage() {
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <span className="text-sm text-gray-400">
+                    <span className="label-caps text-cream/45">
                       {filteredPlants.length} herb
                       {filteredPlants.length !== 1 ? 's' : ''} found
                     </span>
@@ -438,7 +437,7 @@ export default function BrowsePage() {
                     {/* Mobile filter toggle */}
                     <button
                       onClick={() => setShowMobileFilters(true)}
-                      className="rounded-lg border border-gray-700 p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-gray-200 lg:hidden"
+                      className="rounded-full border border-cream/15 p-2.5 text-cream/60 transition-colors hover:bg-gray-800 hover:text-gray-200 lg:hidden"
                     >
                       <svg
                         className="h-5 w-5"
@@ -463,7 +462,7 @@ export default function BrowsePage() {
                     {filters.bodySystems.map((system) => (
                       <span
                         key={system}
-                        className="inline-flex items-center gap-1 rounded-md bg-gray-800 px-3 py-1 text-sm text-gray-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-woods-blue/30 bg-woods-blue/10 px-3 py-1 text-sm text-cream"
                       >
                         {formatLabel(system)}
                         <button
@@ -477,7 +476,7 @@ export default function BrowsePage() {
                     {filters.preparations.map((prep) => (
                       <span
                         key={prep}
-                        className="inline-flex items-center gap-1 rounded-md bg-gray-800 px-3 py-1 text-sm text-gray-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-woods-blue/30 bg-woods-blue/10 px-3 py-1 text-sm text-cream"
                       >
                         {formatLabel(prep)}
                         <button
@@ -491,7 +490,7 @@ export default function BrowsePage() {
                     {filters.actions.map((action) => (
                       <span
                         key={action}
-                        className="inline-flex items-center gap-1 rounded-md bg-gray-800 px-3 py-1 text-sm text-gray-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-woods-blue/30 bg-woods-blue/10 px-3 py-1 text-sm text-cream"
                       >
                         {formatLabel(action)}
                         <button
@@ -539,7 +538,7 @@ export default function BrowsePage() {
                       onChange={(e) =>
                         setTeaFilters((prev) => ({ ...prev, search: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-gray-700 bg-gray-900 py-3 pl-12 pr-4 text-gray-100 placeholder-gray-500 transition-colors focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20"
+                      className="w-full rounded-full border border-cream/15 bg-black/25 py-3 pl-12 pr-4 text-cream placeholder-cream/35 backdrop-blur transition-colors focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20"
                     />
                     <svg
                       className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500"
@@ -553,14 +552,14 @@ export default function BrowsePage() {
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <span className="text-sm text-gray-400">
+                    <span className="label-caps text-cream/45">
                       {filteredTeas.length} tea
                       {filteredTeas.length !== 1 ? 's' : ''} found
                     </span>
 
                     <button
                       onClick={() => setShowMobileFilters(true)}
-                      className="rounded-lg border border-gray-700 p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-gray-200 lg:hidden"
+                      className="rounded-full border border-cream/15 p-2.5 text-cream/60 transition-colors hover:bg-gray-800 hover:text-gray-200 lg:hidden"
                     >
                       <svg
                         className="h-5 w-5"
@@ -585,7 +584,7 @@ export default function BrowsePage() {
                     {teaFilters.teaTypes.map((type) => (
                       <span
                         key={type}
-                        className="inline-flex items-center gap-1 rounded-md bg-gray-800 px-3 py-1 text-sm text-gray-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-woods-blue/30 bg-woods-blue/10 px-3 py-1 text-sm text-cream"
                       >
                         {formatLabel(type)}
                         <button
@@ -599,7 +598,7 @@ export default function BrowsePage() {
                     {teaFilters.caffeineLevels.map((level) => (
                       <span
                         key={level}
-                        className="inline-flex items-center gap-1 rounded-md bg-gray-800 px-3 py-1 text-sm text-gray-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-woods-blue/30 bg-woods-blue/10 px-3 py-1 text-sm text-cream"
                       >
                         {formatLabel(level)} caffeine
                         <button
@@ -647,7 +646,7 @@ export default function BrowsePage() {
             className="absolute inset-0 bg-black/60"
             onClick={() => setShowMobileFilters(false)}
           />
-          <div className="absolute bottom-0 left-0 right-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-gray-900 p-6">
+          <div className="absolute bottom-0 left-0 right-0 max-h-[80vh] overflow-y-auto rounded-t-[2rem] border-t border-cream/10 bg-[#0d1813] p-6">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-gray-100">
                 {activeTab === 'herbs' ? 'Filter Herbs' : 'Filter Teas'}
@@ -676,7 +675,7 @@ export default function BrowsePage() {
               <div className="space-y-6">
                 {/* Body Systems */}
                 <div>
-                  <h3 className="mb-3 text-xs font-medium text-gray-400">
+                  <h3 className="mb-3 label-caps text-cream/45">
                     Body Systems
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
@@ -699,7 +698,7 @@ export default function BrowsePage() {
 
                 {/* Preparation Types */}
                 <div>
-                  <h3 className="mb-3 text-xs font-medium text-gray-400">
+                  <h3 className="mb-3 label-caps text-cream/45">
                     Preparation Type
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
@@ -724,7 +723,7 @@ export default function BrowsePage() {
               <div className="space-y-6">
                 {/* Tea Type */}
                 <div>
-                  <h3 className="mb-3 text-xs font-medium text-gray-400">
+                  <h3 className="mb-3 label-caps text-cream/45">
                     Tea Type
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
@@ -747,7 +746,7 @@ export default function BrowsePage() {
 
                 {/* Caffeine Level */}
                 <div>
-                  <h3 className="mb-3 text-xs font-medium text-gray-400">
+                  <h3 className="mb-3 label-caps text-cream/45">
                     Caffeine Level
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
